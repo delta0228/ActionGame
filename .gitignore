@@ -1,0 +1,21 @@
+# Unreal Engine 5 generated / cache directories
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+
+# IDE & Visual Studio / VS Code generated files
+.vs/
+.vscode/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.code-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
