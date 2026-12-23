@@ -5,6 +5,13 @@ Intermediate/
 Saved/
 Build/
 
+# Large raw / binary assets & recorded demo videos (reproducible via Scripts/ or Fab)
+RawAssets/
+ActionGame_prototype/Content/
+*.mp4
+*.avi
+*.mov
+
 # IDE & Visual Studio / VS Code generated files
 .vs/
 .vscode/

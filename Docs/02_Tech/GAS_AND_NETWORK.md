@@ -32,3 +32,18 @@
   - `WBP_`: Widget Blueprint (UI)
 - **블루프린트 우선 원칙:** 복잡한 C++ 상속보다 블루프린트 노드 연결 순서와 멀티플레이 동기화(Replication) 주의점을 우선한다.
 - **GAS 최소 C++ 뼈대:** `AbilitySystemComponent(ASC)` 및 `AttributeSet`(`HP`, `Posture`, `Soul`) 초기화 등 블루프린트만으로 구성하기 어려운 핵심 뼈대는 최소한의 C++ 클래스로 구현한다.
+
+## 5. 프로토타입 구현 매핑 (`ActionGame_prototype/Source/ActionGame_prototype/`)
+- `Action/ActionGameplayTags.h/.cpp` — `Config/DefaultGameplayTags.ini`와 1:1 일치하는 네이티브 Gameplay Tags
+- `Action/ActionAttributeSet.h/.cpp` — 서버 권한 및 리플리케이션 적용 `Health / Posture / Soul`
+- `Action/ActionAbilitySystemComponent.h/.cpp` — 태그 기반 어빌리티 활성화 및 즉시 캔슬 지원 ASC
+- `Action/ActionGameplayAbilities.h/.cpp` — 7종 GAS 어빌리티 (`UGA_BasicAttack`, `UGA_Deflect`, `UGA_QuickStep`, `UGA_ShadowRush`, `UGA_AbyssalHook`, `UGA_Resonance`, `UGA_Execute`)
+- `Action/ActionBossCharacter.h/.cpp` — 대검기사 보스 (패턴 3종, 체간 게이지·그로기, 서버 1인 처형 Lock, 로컬 히트스톱)
+- `Action/ActionHUD.h/.cpp` — 다크 판타지 메탈릭 HUD (보스 HP/체간/패턴 경고, 플레이어 리소스/`[SPC][Q][E][R][F]` 스킬 슬롯/부활 바)
+- `Action/ActionArenaEnvironment.h/.cpp` — 4K PBR 고딕 성당 폐허 아레나, 횃불/달빛 조명, 시네마틱 PostProcess
+- `Action/ActionVFXActor.h/.cpp` — Additive 블룸 3D 이펙트 + 나이아가라 스파크 스포너
+- `Scripts/import_highres_art.py`, `Scripts/import_cc0_models.py`, `Scripts/scan_paragon_assets.py` — UE 5.9 공식 에디터 Python 에셋 임포트·머티리얼 생성 자동화 스크립트
+- `ActionGame_prototypeCharacter.h/.cpp` — 고정 쿼터뷰 카메라, `0.18초` 입력 버퍼링, 비대칭 캔슬, 커서 회전 보정, 방향성 카메라 쉐이크, 사운드 레이어링 슬롯, 빈사/2초 아군 부활, `-DemoAutoPlay` 실기 데모 드라이버
+- `ActionGame_prototypePlayerController.h/.cpp` — 쿼터뷰 마우스 커서 및 지면 투영 조준
+- `ActionGame_prototypeGameMode.h/.cpp` — `AActionHUD` 지정 및 서버 시작 시 고딕 아레나 + 대검기사 보스 자동 스폰
+

@@ -1,0 +1,338 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
+#include "GameplayTagContainer.h"
+#include "Logging/LogMacros.h"
+#include "ActionGame_prototypeCharacter.generated.h"
+
+class USpringArmComponent;
+class UCameraComponent;
+class UInputAction;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class USoundBase;
+class UAnimMontage;
+class UActionAbilitySystemComponent;
+class UActionAttributeSet;
+class AActionBossCharacter;
+struct FInputActionValue;
+
+DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
+
+UENUM(BlueprintType)
+enum class EBufferedCombatInput : uint8
+{
+	None,
+	Attack,
+	Deflect,
+	QuickStep,
+	ShadowRush,
+	AbyssalHook,
+	Resonance,
+	Execute
+};
+
+/**
+ * Executioner (집행자) MVP Player Character
+ * - Fixed Isometric / Quarter-View Camera (Third-Person template base)
+ * - GAS (ASC + Replicated HP/Posture/Soul AttributeSet + 7 Abilities)
+ * - Input Buffering (0.18s), Asymmetric Cancel (Attack -> Deflect/Step anytime), Cursor Rotation Assist
+ * - Local Predicted Deflect/Step + Server Authority Damage/Posture/Execute Lock + Downed/2s Ally Revive
+ */
+UCLASS(abstract)
+class AActionGame_prototypeCharacter : public ACharacter, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+	/** Fixed Isometric Camera Boom */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	USpringArmComponent* CameraBoom;
+
+	/** Follow camera */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UCameraComponent* FollowCamera;
+
+protected:
+	/** Jump Input Action (repurposed to Space = QuickStep per GAME_SPEC) */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* JumpAction;
+
+	/** Move Input Action (WASD) */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* MoveAction;
+
+	/** Look Input Action */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* LookAction;
+
+	/** Mouse Look Input Action */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* MouseLookAction;
+
+public:
+	AActionGame_prototypeCharacter();
+
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void OnRep_PlayerState() override;
+
+	// --- GAS Components ---
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
+	TObjectPtr<UActionAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
+	TObjectPtr<UActionAttributeSet> AttributeSet;
+
+	// --- Real Sculpted CC0 Executioner Body + Medieval Longsword ---
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> ExecutionerBodyMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<USceneComponent> SwordPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> LongswordMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UPointLightComponent> CombatFlashLight;
+
+	// --- Optional Blueprint Montage & Sound Layering Slots ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TArray<TObjectPtr<UAnimMontage>> AttackComboMontages;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> DeflectMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> QuickStepMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> DeflectMetalHighSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> DeflectImpactLowSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> SwingSound;
+
+	// --- Replicated Combat States (for HUD & Multiplayer Sync) ---
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsDeflecting = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsGuarding = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsInvulnerable = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsDowned = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsExecuting = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bIsResonanceActive = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	bool bPostDeflectEmpowered = false;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	int32 ComboStep = 0;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	float ReviveProgress = 0.f;
+
+	// --- Local HUD Feedback Toast ---
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|UI")
+	FString LastFeedbackText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|UI")
+	FLinearColor LastFeedbackColor = FLinearColor::White;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|UI")
+	float FeedbackExpireTime = 0.f;
+
+	// --- Attribute Getters for HUD/BP ---
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetMaxHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetPosture() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetMaxPosture() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetSoul() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetMaxSoul() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|State")
+	bool IsDowned() const { return bIsDowned; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Cooldown")
+	float GetCooldownRemaining(FName SkillName) const;
+
+	// --- Ability Execution Entry Points (called by GAS Abilities) ---
+	void PerformBasicAttack();
+	void PerformDeflectStart();
+	void PerformDeflectRelease();
+	void PerformQuickStep();
+	void PerformShadowRush();
+	void PerformAbyssalHook();
+	void PerformResonance();
+	void PerformExecuteOrReviveStart();
+	void PerformExecuteOrReviveRelease();
+
+	/** Server-authoritative incoming attack resolver (returns true if Perfect Deflected). */
+	bool Server_ReceiveEnemyAttack(AActor* Attacker, float HealthDamage, float PostureDamage, bool bUnblockable);
+
+	/** Called by Boss when execution finishes. */
+	void Server_OnExecutionFinished();
+
+	/** Called by Resonance (R) on all party members. */
+	void Server_ApplyResonanceBuff(float Duration);
+
+	/** Show floating HUD feedback locally. */
+	void ShowFeedback(const FString& Text, const FLinearColor& Color, float Duration = 1.2f);
+
+	/** Directional camera shake (0.12s, zero isometric motion sickness). */
+	void TriggerDirectionalCameraShake(FVector HitDirection, float Intensity);
+
+protected:
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	void Move(const FInputActionValue& Value);
+	void Look(const FInputActionValue& Value);
+
+	// Direct key input handlers
+	void OnAttackPressed();
+	void OnDeflectPressed();
+	void OnDeflectReleased();
+	void OnQuickStepPressed();
+	void OnShadowRushPressed();
+	void OnAbyssalHookPressed();
+	void OnResonancePressed();
+	void OnExecutePressed();
+	void OnExecuteReleased();
+
+	void GrantDefaultAbilities();
+	void SnapToCursorOrTarget();
+	FVector GetAimDirection() const;
+	void QueueBufferedInput(EBufferedCombatInput InputType);
+	void ProcessBufferedInput();
+	void CancelActiveAttack();
+	void UpdateSwordVisualPose(float DeltaTime);
+	void UpdateCameraShake(float DeltaTime);
+	void UpdateAllyRevive(float DeltaTime);
+	void UpdateDemoAutoPlay(float DeltaTime);
+	void PlayLayeredDeflectSound(FVector Location);
+	void FlashCombatLight(const FLinearColor& Color, float Intensity);
+
+	// --- Server RPCs (Server Authority) ---
+	UFUNCTION(Server, Reliable)
+	void Server_PerformAttack(FVector AimDir, int32 InComboStep);
+
+	UFUNCTION(Server, Reliable)
+	void Server_SetDeflectState(bool bStartGuard);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PerformQuickStep(FVector StepDir);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PerformShadowRush(FVector AimDir);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PerformAbyssalHook(FVector AimDir);
+
+	UFUNCTION(Server, Reliable)
+	void Server_PerformResonance();
+
+	UFUNCTION(Server, Reliable)
+	void Server_TryExecute();
+
+	UFUNCTION(Server, Reliable)
+	void Server_SetReviving(bool bStartReviving);
+
+	// --- Multicast FX / Hitstop ---
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_TriggerLocalHitstop(float Duration, float TimeDilation);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayCombatFX(FVector Location, FVector Direction, int32 FxType);
+	// FxType: 0=NormalSlash, 1=PerfectDeflect, 2=NormalGuard, 3=QuickStep, 4=ShadowRush, 5=AbyssalHook, 6=Resonance, 7=Execute, 8=PlayerHit
+
+	UFUNCTION(Client, Reliable)
+	void Client_ShowFeedback(const FString& Text, FLinearColor Color);
+
+	// Combat timing & state
+	bool bAbilitiesGranted = false;
+	bool bIsAttacking = false;
+	bool bAttackActiveWindow = false;
+	bool bHoldingExecuteKey = false;
+	float LastAttackTime = -10.f;
+	float LastDamageTime = -10.f;
+
+	// Input Buffer (0.18s per GAS_AND_NETWORK.md)
+	EBufferedCombatInput BufferedInput = EBufferedCombatInput::None;
+	float BufferedInputExpireTime = 0.f;
+
+	// Cooldown end timestamps (world time)
+	float QuickStepReadyTime = 0.f;
+	float ShadowRushReadyTime = 0.f;
+	float AbyssalHookReadyTime = 0.f;
+	float ResonanceReadyTime = 0.f;
+
+	// Directional camera shake state
+	FVector CameraShakeOffset = FVector::ZeroVector;
+	FVector CameraShakeDir = FVector::ZeroVector;
+	float CameraShakeTimeRemaining = 0.f;
+	float CameraShakeDuration = 0.12f;
+	float CameraShakeIntensity = 0.f;
+
+	// Timers
+	FTimerHandle AttackActiveTimerHandle;
+	FTimerHandle AttackRecoveryTimerHandle;
+	FTimerHandle DeflectWindowTimerHandle;
+	FTimerHandle InvulnTimerHandle;
+	FTimerHandle HitstopTimerHandle;
+	FTimerHandle ResonanceTimerHandle;
+	FTimerHandle EmpoweredTimerHandle;
+
+	FVector LastMoveInputDir = FVector::ForwardVector;
+	FRotator TargetSwordRot = FRotator(15.f, 35.f, 0.f);
+
+	// Autonomous Demo Player (enabled ONLY when launched with -DemoAutoPlay)
+	bool bDemoAutoPlayEnabled = false;
+	float DemoActionCooldown = 0.f;
+	float DemoBossWindUpElapsed = 0.f;
+	bool bDemoHandledCurrentPattern = false;
+	float DemoSecondDeflectTimer = -1.f;
+	float DemoStrafeSign = 1.f;
+
+public:
+	UFUNCTION(BlueprintCallable, Category="Input")
+	virtual void DoMove(float Right, float Forward);
+
+	UFUNCTION(BlueprintCallable, Category="Input")
+	virtual void DoLook(float Yaw, float Pitch);
+
+	UFUNCTION(BlueprintCallable, Category="Input")
+	virtual void DoJumpStart();
+
+	UFUNCTION(BlueprintCallable, Category="Input")
+	virtual void DoJumpEnd();
+
+	FORCEINLINE class USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
+	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+};

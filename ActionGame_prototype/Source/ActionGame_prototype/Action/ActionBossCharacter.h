@@ -1,0 +1,174 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
+#include "GameplayTagContainer.h"
+#include "ActionBossCharacter.generated.h"
+
+class UActionAbilitySystemComponent;
+class UActionAttributeSet;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UAnimMontage;
+class USoundBase;
+class AActionGame_prototypeCharacter;
+
+UENUM(BlueprintType)
+enum class EBossAttackPattern : uint8
+{
+	None            UMETA(DisplayName = "None"),
+	SlowOverhead    UMETA(DisplayName = "Slow Overhead Slam"),
+	FastDoubleSlash UMETA(DisplayName = "Fast Double Slash"),
+	RedThrust       UMETA(DisplayName = "Unblockable Red Thrust")
+};
+
+UENUM(BlueprintType)
+enum class EBossActionPhase : uint8
+{
+	Idle            UMETA(DisplayName = "Idle / Chasing"),
+	WindUp          UMETA(DisplayName = "Wind-Up (Telegraph)"),
+	Active          UMETA(DisplayName = "Active Strike"),
+	Recovery        UMETA(DisplayName = "Recovery"),
+	PostureBroken   UMETA(DisplayName = "Posture Broken (Execute!)"),
+	BeingExecuted   UMETA(DisplayName = "Being Executed"),
+	Dead            UMETA(DisplayName = "Dead")
+};
+
+/**
+ * First MVP Boss: Greatsword Knight (대검기사)
+ * Implements 3 patterns (Slow Overhead, Fast Double Slash, Unblockable Red Thrust),
+ * Posture gauge, Stagger, and Server-Authoritative 1-Player Execute Lock.
+ */
+UCLASS()
+class ACTIONGAME_PROTOTYPE_API AActionBossCharacter : public ACharacter, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	AActionBossCharacter();
+
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+
+	/** True for Boss/Large enemies (E hook zips player to boss); false for small enemies (E hook pulls enemy). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
+	bool bIsBoss = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
+	FText DisplayName = FText::FromString(TEXT("대검기사 (Greatsword Knight)"));
+
+	/** Optional Montage slots so Blueprint/Art team can drop in AM_ assets without touching C++. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> OverheadMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> DoubleSlashMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> RedThrustMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> StaggerMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> RedWarningSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> SwingSound;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
+	TObjectPtr<UActionAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
+	TObjectPtr<UActionAttributeSet> AttributeSet;
+
+	/** Real sculpted CC0 Black-Armored Knight body + Claymore Greatsword */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> KnightBodyMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<USceneComponent> SwordPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UStaticMeshComponent> ClaymoreMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UPointLightComponent> TelegraphLight;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	EBossAttackPattern CurrentPattern = EBossAttackPattern::None;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	EBossActionPhase CurrentPhase = EBossActionPhase::Idle;
+
+	/** Server-authoritative 1-player execution lock. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
+	TObjectPtr<AActionGame_prototypeCharacter> ExecutingPlayer = nullptr;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|State")
+	bool IsPostureBroken() const { return CurrentPhase == EBossActionPhase::PostureBroken; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat|State")
+	bool IsDead() const { return CurrentPhase == EBossActionPhase::Dead; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetMaxHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetPosture() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
+	float GetMaxPosture() const;
+
+	/** Server-authoritative damage & posture application. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	void Server_ApplyCombatHit(AActor* Attacker, float HealthDamage, float PostureDamage, bool bIsDeflectCounter);
+
+	/** Server-authoritative 1-player lock for Execution (F). */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool Server_TryLockExecution(AActionGame_prototypeCharacter* Executor);
+
+	/** Called by player when Resonance (R) is active to pause boss posture decay. */
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	void Server_SetPostureRecoveryPaused(float DurationSeconds);
+
+	/** Multiplayer-safe local hitstop (CustomTimeDilation, never GlobalTimeDilation). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_TriggerLocalHitstop(float Duration, float TimeDilation);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayTelegraphFX(EBossAttackPattern Pattern, FVector TargetDir);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayStrikeFX(EBossAttackPattern Pattern, FVector StrikeOrigin, FVector StrikeDir);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayPostureBrokenFX();
+
+protected:
+	void UpdateBossAI(float DeltaTime);
+	void StartPattern(EBossAttackPattern Pattern);
+	void ExecutePatternStrike(bool bIsSecondHit);
+	void EnterPostureBroken();
+	void FinishExecution();
+	void HandleDeath();
+	AActionGame_prototypeCharacter* FindNearestLivingPlayer() const;
+	void UpdateSwordVisualPose(float DeltaTime);
+
+	FTimerHandle PhaseTimerHandle;
+	FTimerHandle SecondHitTimerHandle;
+	FTimerHandle HitstopTimerHandle;
+
+	float LastHitOrDeflectTime = 0.f;
+	float PostureRecoveryPausedUntil = 0.f;
+	float NextAttackCooldown = 1.8f;
+	int32 PatternCycleIndex = 0;
+
+	FRotator TargetSwordPivotRot = FRotator(0.f, 0.f, 0.f);
+};
