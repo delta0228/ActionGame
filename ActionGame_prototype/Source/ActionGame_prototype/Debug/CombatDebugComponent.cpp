@@ -569,13 +569,20 @@ void UCombatDebugComponent::DrawBossWeaponDebugShapes()
 	}
 
 	const FColor DrawColor = bActive ? FColor::Red : FColor::Yellow;
-	const float StrikeRange = FMath::Max(180.f, Boss->GetCurrentStrikeRange());
-	const FVector Origin = Boss->GetActorLocation() + FVector(0.f, 0.f, 40.f);
-	const FVector Forward = Boss->GetActorForwardVector().GetSafeNormal2D();
-	const FVector BladeCenter = Origin + Forward * (StrikeRange * 0.55f);
 
-	// Draw color-coded weapon trace capsule & strike range arc (Yellow = Windup, Red = Active Strike)
-	DrawDebugCapsule(GetWorld(), BladeCenter, StrikeRange * 0.45f, 45.f,
-		FRotationMatrix::MakeFromZ(Forward).ToQuat(), DrawColor, false, 0.f, 0, bActive ? 3.5f : 2.0f);
-	DrawDebugSphere(GetWorld(), Origin + Forward * StrikeRange, 22.f, 10, DrawColor, false, 0.f, 0, 2.0f);
+	// Wrap Greystone's real 3D sword blade (FX_Sword_Bottom -> FX_Sword_BeyondTip) so F2 Slow-Motion frame checks are exact!
+	FVector BladeBase, BladeTip;
+	Boss->GetSwordBladeSegment(BladeBase, BladeTip);
+	const FVector BladeMid = (BladeBase + BladeTip) * 0.5f;
+	const FVector BladeVec = BladeTip - BladeBase;
+	const float HalfLen = FMath::Max(35.f, BladeVec.Size() * 0.5f);
+	const FQuat BladeQuat = BladeVec.IsNearlyZero() ? FQuat::Identity : FRotationMatrix::MakeFromZ(BladeVec.GetSafeNormal()).ToQuat();
+
+	DrawDebugCapsule(GetWorld(), BladeMid, HalfLen, bActive ? 34.f : 22.f, BladeQuat, DrawColor, false, 0.f, 0, bActive ? 3.5f : 2.2f);
+	DrawDebugSphere(GetWorld(), BladeTip, bActive ? 22.f : 14.f, 10, DrawColor, false, 0.f, 0, 2.5f);
+
+	// Also draw subtle ground strike-range indicator circle on the 1m grid floor
+	const float StrikeRange = FMath::Max(180.f, Boss->GetCurrentStrikeRange());
+	const FVector FloorPos(Boss->GetActorLocation().X, Boss->GetActorLocation().Y, 6.f);
+	DrawDebugCircle(GetWorld(), FloorPos, StrikeRange, 32, DrawColor, false, 0.f, 0, 1.5f, FVector(1.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), false);
 }

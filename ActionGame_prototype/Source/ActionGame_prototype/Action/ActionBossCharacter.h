@@ -79,6 +79,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
 	void Notify_TriggerBossStrike(bool bIsSecondHit);
 
+	/** M1 AnimNotifyState hooks syncing GAS tags (Boss.State.Windup / Active), PlayRate curve, and real sword-socket blade sweep. */
+	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
+	void Notify_OnAnimPhaseBegin(FGameplayTag PhaseTag, bool bIsActiveStrikeWindow, bool bIsSecondHit);
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
+	void Notify_TickActiveBladeSweep(float FrameDeltaTime, bool bIsSecondHit);
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
+	void Notify_OnAnimPhaseEnd(FGameplayTag PhaseTag, bool bIsActiveStrikeWindow);
+
+	/** Returns the real-time 3D world segment of the greatsword blade (FX_Sword_Bottom -> FX_Sword_BeyondTip). */
+	UFUNCTION(BlueprintPure, Category = "Combat|Weapon")
+	bool GetSwordBladeSegment(FVector& OutBladeBase, FVector& OutBladeTip) const;
+
 	/** Optional Montage slots so Blueprint/Art team can drop in AM_ assets without touching C++. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
 	TObjectPtr<UAnimMontage> OverheadMontage;
@@ -172,6 +186,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat|AI")
 	void ForceStartPattern(EBossAttackPattern Pattern);
 
+	/** Called by UActionAttributeSet::PostGameplayEffectExecute when a GAS GE modifies Posture (resets decay timer). */
+	void Notify_PostureModifiedFromGAS();
+
 	/** Called by UActionAttributeSet::PostGameplayEffectExecute when a GAS GE pushes Posture to 100%. */
 	void TriggerPostureBrokenFromGAS();
 
@@ -225,6 +242,8 @@ protected:
 
 	FActionBossPatternRow ActivePatternData;
 	bool bStrikeFiredByNotify = false;
+	bool bAnimNotifyStrikeWindowOpen = false;
+	TSet<TWeakObjectPtr<AActor>> HitPlayersThisSwing;
 	float WindUpElapsed = 0.f;
 	float PostureDecayRate = 8.f;
 	float PostureDecayDelay = 3.5f;

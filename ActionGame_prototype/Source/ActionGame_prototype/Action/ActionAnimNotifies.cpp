@@ -27,6 +27,39 @@ void UAnimNotifyState_ActionAttackWindow::NotifyEnd(USkeletalMeshComponent* Mesh
 	}
 }
 
+void UAnimNotifyState_BossAttackPhase::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
+	if (!MeshComp || !MeshComp->GetOwner()) return;
+
+	if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(MeshComp->GetOwner()))
+	{
+		Boss->Notify_OnAnimPhaseBegin(PhaseTag, bIsActiveStrikeWindow, bIsSecondHit);
+	}
+}
+
+void UAnimNotifyState_BossAttackPhase::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
+	if (!bIsActiveStrikeWindow || !MeshComp || !MeshComp->GetOwner()) return;
+
+	if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(MeshComp->GetOwner()))
+	{
+		Boss->Notify_TickActiveBladeSweep(FrameDeltaTime, bIsSecondHit);
+	}
+}
+
+void UAnimNotifyState_BossAttackPhase::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyEnd(MeshComp, Animation, EventReference);
+	if (!MeshComp || !MeshComp->GetOwner()) return;
+
+	if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(MeshComp->GetOwner()))
+	{
+		Boss->Notify_OnAnimPhaseEnd(PhaseTag, bIsActiveStrikeWindow);
+	}
+}
+
 void UAnimNotify_ActionBossStrike::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);

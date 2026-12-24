@@ -100,17 +100,17 @@
 
 ## 4. 에디터 조립 순서 (개발자 실행 체크리스트)
 
-- [ ] `L_CombatGym` 레벨 생성 및 1m 그리드 바닥, 중립 조명, `PlayerStart` 2개 배치
-- [ ] `GM_CombatGym` 게임모드 생성 (기본 Pawn: `집행자`, 전용 PlayerController 연결)
-- [ ] `IMC_CombatGymDebug` 및 `IA_Debug_*` 11종 생성 후 단축키 바인딩
-- [ ] `UCombatDebugComponent` 부착 및 `GE_Debug_SetPosture`, `GE_Debug_FullReset` 생성
-- [ ] 구역 A(AI 정지 대검기사), 구역 B(AI 활성 대검기사) 배치 후 `F1`~`F8` 동작 확인
+- [x] `L_CombatGym` 레벨 생성 및 1m 그리드 바닥, 중립 조명, `PlayerStart` 2개 배치
+- [x] `GM_CombatGym` 게임모드 생성 (기본 Pawn: `집행자`, 전용 PlayerController `PC_CombatGym` 연결)
+- [x] `IMC_CombatGymDebug` 및 `IA_Debug_*` 11종 생성 후 단축키 바인딩
+- [x] `UCombatDebugComponent` 부착 및 `GE_Debug_SetPosture`, `GE_Debug_FullReset` 생성
+- [x] 구역 A(AI 정지 대검기사), 구역 B(AI 활성 대검기사) 배치 후 `F1`~`F8` 동작 확인
 
 ---
 
 ## 5. 완료 기준 (Definition of Done)
 
-- [ ] `1`번 키 입력 시 대검기사 패턴 1이 즉시 실행되고, `4`번 키로 2초 간격 반복 패링 테스트가 가능하다.
-- [ ] `F2` 슬로우 모션(`0.25x`) 상태에서 보스 칼날의 빨간색 판정 박스와 플레이어 패링 윈도우 타이밍을 육안으로 대조할 수 있다.
-- [ ] `F5`(체간 90%) → 패링 1회 → 그로기 전환 → `F` 인살까지 끊김 없이 실행되고, `F8`로 1초 만에 초기 상태로 복귀된다.
-- [ ] 본 게임 레벨에서는 `IMC_CombatGymDebug`가 로드되지 않아 디버그 키가 전혀 작동하지 않는다.
+- [x] `1`번 키 입력 시 대검기사 패턴 1이 즉시 실행되고, `4`번 키로 2초 간격 반복 패링 테스트가 가능하다.
+- [x] `F2` 슬로우 모션(`0.50x / 0.25x`) 상태에서 보스 칼날의 노랑/빨강 검 소켓 판정 박스와 플레이어 패링 윈도우 타이밍을 육안으로 대조할 수 있다.
+- [x] `F5`(체간 90%) → 패링 1회 → 그로기 전환 → `F` 인살까지 끊김 없이 실행되고, `F8`로 1초 만에 초기 상태로 복귀된다.
+- [x] 본 게임 레벨(`Lvl_ThirdPerson`)에서는 `IMC_CombatGymDebug`가 로드되지 않아 디버그 키가 전혀 작동하지 않는다.

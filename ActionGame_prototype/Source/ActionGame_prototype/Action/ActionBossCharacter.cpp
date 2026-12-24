@@ -57,10 +57,18 @@ AActionBossCharacter::AActionBossCharacter()
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryB(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryB_Montage.Attack_PrimaryB_Montage"));
 	if (PrimaryB.Succeeded()) DoubleSlashMontageB = PrimaryB.Object;
 
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> M1Overhead(TEXT("/Game/CombatGym/Animations/AM_Boss_Overhead_M1.AM_Boss_Overhead_M1"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryC(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryC_Montage.Attack_PrimaryC_Montage"));
-	if (PrimaryC.Succeeded())
+	if (M1Overhead.Succeeded())
+	{
+		OverheadMontage = M1Overhead.Object;
+	}
+	else if (PrimaryC.Succeeded())
 	{
 		OverheadMontage = PrimaryC.Object;
+	}
+	if (PrimaryC.Succeeded())
+	{
 		RedThrustMontage = PrimaryC.Object;
 	}
 
@@ -129,6 +137,11 @@ void AActionBossCharacter::BeginPlay()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	}
+
+	if (UAnimMontage* CustomOverhead = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_Overhead_M1.AM_Boss_Overhead_M1")))
+	{
+		OverheadMontage = CustomOverhead;
 	}
 
 	if (UActionHD2DSpriteComponent::IsHD2DModeActive() && HD2DSprite && GetMesh())
@@ -299,6 +312,14 @@ void AActionBossCharacter::ForceStartPattern(EBossAttackPattern Pattern)
 	CurrentPhase = EBossActionPhase::Idle;
 	SyncPhaseGameplayTags();
 	StartPattern(Pattern);
+}
+
+void AActionBossCharacter::Notify_PostureModifiedFromGAS()
+{
+	if (HasAuthority() && GetWorld())
+	{
+		LastHitOrDeflectTime = GetWorld()->GetTimeSeconds();
+	}
 }
 
 void AActionBossCharacter::TriggerPostureBrokenFromGAS()
@@ -477,6 +498,195 @@ void AActionBossCharacter::Notify_TriggerBossStrike(bool bIsSecondHit)
 	ExecutePatternStrike(bIsSecondHit);
 }
 
+bool AActionBossCharacter::GetSwordBladeSegment(FVector& OutBladeBase, FVector& OutBladeTip) const
+{
+	if (USkeletalMeshComponent* SkelMesh = GetMesh())
+	{
+		if (SkelMesh->DoesSocketExist(TEXT("FX_Sword_Bottom")))
+		{
+			OutBladeBase = SkelMesh->GetSocketLocation(TEXT("FX_Sword_Bottom"));
+			if (SkelMesh->DoesSocketExist(TEXT("FX_Sword_BeyondTip")))
+			{
+				OutBladeTip = SkelMesh->GetSocketLocation(TEXT("FX_Sword_BeyondTip"));
+				return true;
+			}
+			if (SkelMesh->DoesSocketExist(TEXT("FX_Sword_Top")))
+			{
+				OutBladeTip = SkelMesh->GetSocketLocation(TEXT("FX_Sword_Top"));
+				return true;
+			}
+		}
+	}
+
+	const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 45.f);
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	OutBladeBase = Origin + Forward * 40.f;
+	OutBladeTip = Origin + Forward * FMath::Max(220.f, ActivePatternData.StrikeRange);
+	return false;
+}
+
+void AActionBossCharacter::Notify_OnAnimPhaseBegin(FGameplayTag PhaseTag, bool bIsActiveStrikeWindow, bool bIsSecondHit)
+{
+	if (IsDead() || CurrentPhase == EBossActionPhase::PostureBroken || CurrentPhase == EBossActionPhase::BeingExecuted)
+	{
+		return;
+	}
+
+	if (bIsActiveStrikeWindow)
+	{
+		bStrikeFiredByNotify = true;
+		bAnimNotifyStrikeWindowOpen = true;
+		HitPlayersThisSwing.Empty();
+
+		if (HasAuthority())
+		{
+			GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
+			CurrentPhase = EBossActionPhase::Active;
+			SyncPhaseGameplayTags();
+
+			const FVector Origin = GetActorLocation();
+			const FVector Forward = GetActorForwardVector();
+			if (ActivePatternData.LungeSpeed > 1.f)
+			{
+				LaunchCharacter(Forward * ActivePatternData.LungeSpeed + FVector(0.f, 0.f, 80.f), true, false);
+			}
+			Multicast_PlayStrikeFX(CurrentPattern, Origin, Forward);
+		}
+		else if (AbilitySystemComponent && PhaseTag.IsValid())
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(PhaseTag);
+		}
+
+		// Snap Montage PlayRate to ActivePlayRate (e.g. 1.70x -> exact 0.10s active frame sweep)
+		if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			if (UAnimMontage* ActiveM = AnimInst->GetCurrentActiveMontage())
+			{
+				AnimInst->Montage_SetPlayRate(ActiveM, FMath::Max(0.25f, ActivePatternData.ActivePlayRate));
+			}
+		}
+
+		// Perform immediate first-frame blade sweep check
+		Notify_TickActiveBladeSweep(0.f, bIsSecondHit);
+	}
+	else
+	{
+		// Wind-Up AnimNotifyState started: sync Windup GAS tag & WindUpPlayRate (e.g. 0.55x -> exact 0.70s windup)
+		if (HasAuthority())
+		{
+			CurrentPhase = EBossActionPhase::WindUp;
+			SyncPhaseGameplayTags();
+		}
+		else if (AbilitySystemComponent && PhaseTag.IsValid())
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(PhaseTag);
+		}
+
+		if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			if (UAnimMontage* ActiveM = AnimInst->GetCurrentActiveMontage())
+			{
+				AnimInst->Montage_SetPlayRate(ActiveM, FMath::Max(0.20f, ActivePatternData.WindUpPlayRate));
+			}
+		}
+	}
+}
+
+void AActionBossCharacter::Notify_TickActiveBladeSweep(float FrameDeltaTime, bool bIsSecondHit)
+{
+	if (!HasAuthority() || !bAnimNotifyStrikeWindowOpen)
+	{
+		return;
+	}
+	if (CurrentPhase != EBossActionPhase::Active || IsDead())
+	{
+		return;
+	}
+
+	FVector BladeBase, BladeTip;
+	GetSwordBladeSegment(BladeBase, BladeTip);
+
+	const FVector Origin = GetActorLocation();
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const bool bIsRedThrust = ActivePatternData.bUnblockable || (CurrentPattern == EBossAttackPattern::RedThrust);
+	const float StrikeRange = ActivePatternData.StrikeRange;
+	const float HealthDmg = (bIsSecondHit && ActivePatternData.SecondHitHealthDamage > 0.f) ? ActivePatternData.SecondHitHealthDamage : ActivePatternData.HealthDamage;
+	const float PostureDmg = ActivePatternData.PostureDamageOnGuard;
+	const float DeflectPostureOnBoss = ActivePatternData.DeflectBossPostureDamage;
+
+	TArray<AActor*> Players;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionGame_prototypeCharacter::StaticClass(), Players);
+	for (AActor* Actor : Players)
+	{
+		AActionGame_prototypeCharacter* Player = Cast<AActionGame_prototypeCharacter>(Actor);
+		if (!Player || Player->IsDowned() || HitPlayersThisSwing.Contains(Player))
+		{
+			continue;
+		}
+
+		const FVector PlayerCenter = Player->GetActorLocation();
+		const FVector ClosestOnBlade = FMath::ClosestPointOnSegment(PlayerCenter, BladeBase, BladeTip);
+		const float BladeDist2D = FVector::Dist2D(PlayerCenter, ClosestOnBlade);
+		const float DistFromBoss = FVector::Dist2D(Origin, PlayerCenter);
+		const FVector ToPlayerDir = (PlayerCenter - Origin).GetSafeNormal2D();
+
+		// Hit if real 3D blade segment sweeps player capsule (radius 115uu) OR inside close-range frontal arc
+		const bool bBladeHit = (BladeDist2D <= 115.f);
+		const bool bFrontalArcHit = (DistFromBoss <= StrikeRange && FVector::DotProduct(Forward, ToPlayerDir) >= ActivePatternData.MinAimDot);
+
+		if (bBladeHit || bFrontalArcHit)
+		{
+			HitPlayersThisSwing.Add(Player);
+			const bool bWasDeflected = Player->Server_ReceiveEnemyAttack(this, HealthDmg, PostureDmg, bIsRedThrust);
+			if (bWasDeflected)
+			{
+				Server_ApplyCombatHit(Player, 0.f, DeflectPostureOnBoss, true);
+			}
+		}
+	}
+}
+
+void AActionBossCharacter::Notify_OnAnimPhaseEnd(FGameplayTag PhaseTag, bool bIsActiveStrikeWindow)
+{
+	if (!bIsActiveStrikeWindow)
+	{
+		if (!HasAuthority() && AbilitySystemComponent && PhaseTag.IsValid())
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(PhaseTag);
+		}
+		return;
+	}
+
+	bAnimNotifyStrikeWindowOpen = false;
+	HitPlayersThisSwing.Empty();
+
+	// Restore follow-through playback rate to 1.0x
+	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (UAnimMontage* ActiveM = AnimInst->GetCurrentActiveMontage())
+		{
+			AnimInst->Montage_SetPlayRate(ActiveM, 1.0f);
+		}
+	}
+
+	if (HasAuthority() && CurrentPhase == EBossActionPhase::Active)
+	{
+		CurrentPhase = EBossActionPhase::Recovery;
+		SyncPhaseGameplayTags();
+
+		GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
+		{
+			if (CurrentPhase == EBossActionPhase::Recovery)
+			{
+				CurrentPhase = EBossActionPhase::Idle;
+				CurrentPattern = EBossAttackPattern::None;
+				NextAttackCooldown = ActivePatternData.NextCooldown;
+				SyncPhaseGameplayTags();
+			}
+		}, ActivePatternData.RecoveryTime, false);
+	}
+}
+
 void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 {
 	if (!HasAuthority() || IsDead())
@@ -488,6 +698,8 @@ void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 	CurrentPhase = EBossActionPhase::WindUp;
 	WindUpElapsed = 0.f;
 	bStrikeFiredByNotify = false;
+	bAnimNotifyStrikeWindowOpen = false;
+	HitPlayersThisSwing.Empty();
 	SyncPhaseGameplayTags();
 
 	// Pull exact timings, damage, range, and PlayRate from DT_BossPatterns (fallback defaults if absent)
@@ -820,13 +1032,17 @@ void AActionBossCharacter::Multicast_TriggerLocalHitstop_Implementation(float Du
 
 void AActionBossCharacter::Multicast_PlayTelegraphFX_Implementation(EBossAttackPattern Pattern, FVector TargetDir)
 {
-	// Play real AAA Greystone combat montage with exaggerated slow Anticipation PlayRate!
+	// Play real AAA Greystone combat montage with Data-Driven WindUpPlayRate!
 	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 	{
-		UAnimMontage* ChosenMontage = (Pattern == EBossAttackPattern::FastDoubleSlash) ? DoubleSlashMontageA.Get() : OverheadMontage.Get();
+		UAnimMontage* ChosenMontage = OverheadMontage.Get();
+		if (Pattern == EBossAttackPattern::FastDoubleSlash) ChosenMontage = DoubleSlashMontageA.Get();
+		else if (Pattern == EBossAttackPattern::RedThrust) ChosenMontage = RedThrustMontage.Get();
+
 		if (ChosenMontage)
 		{
-			AnimInst->Montage_Play(ChosenMontage, Pattern == EBossAttackPattern::FastDoubleSlash ? 0.85f : 0.55f);
+			const float StartRate = FMath::Max(0.25f, ActivePatternData.WindUpPlayRate);
+			AnimInst->Montage_Play(ChosenMontage, StartRate);
 		}
 	}
 

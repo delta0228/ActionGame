@@ -56,10 +56,14 @@ void UActionAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 		const float ClampedPosture = FMath::Clamp(GetPosture(), 0.f, GetMaxPosture());
 		SetPosture(ClampedPosture);
 
-		// Route 100% Posture via GAS GameplayEffect into the exact same boss groggy path as real combat
-		if (ClampedPosture >= GetMaxPosture() && GetMaxPosture() > 0.f)
+		// Route Posture changes via GAS GameplayEffect into the boss's recovery timer & groggy path
+		if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(GetOwningActor()))
 		{
-			if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(GetOwningActor()))
+			if (ClampedPosture > 0.f)
+			{
+				Boss->Notify_PostureModifiedFromGAS();
+			}
+			if (ClampedPosture >= GetMaxPosture() && GetMaxPosture() > 0.f)
 			{
 				Boss->TriggerPostureBrokenFromGAS();
 			}

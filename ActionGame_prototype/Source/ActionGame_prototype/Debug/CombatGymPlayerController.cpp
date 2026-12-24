@@ -1,5 +1,6 @@
 #include "Debug/CombatGymPlayerController.h"
 #include "Debug/CombatDebugComponent.h"
+#include "GameFramework/PlayerInput.h"
 #include "InputMappingContext.h"
 #include "InputAction.h"
 #include "GameplayEffect.h"
@@ -58,4 +59,18 @@ void ACombatGymPlayerController::BeginPlay()
 	}
 
 	Super::BeginPlay();
+
+	// Prevent UE5 Development build's built-in F1-F8 viewmode hotkeys (Wireframe/Unlit/Lit/ShaderComplexity)
+	// from hijacking Combat Gym's F1-F8 debug controls!
+	if (PlayerInput)
+	{
+		static const TSet<FKey> CombatGymFKeys = {
+			EKeys::F1, EKeys::F2, EKeys::F3, EKeys::F4,
+			EKeys::F5, EKeys::F6, EKeys::F7, EKeys::F8
+		};
+		PlayerInput->DebugExecBindings.RemoveAll([](const FKeyBind& Bind)
+		{
+			return CombatGymFKeys.Contains(Bind.Key);
+		});
+	}
 }

@@ -1,7 +1,7 @@
 # ROADMAP.md — ActionGame 개발 방향성 및 마일스톤 로드맵
 
 - **문서 역할:** 프로젝트 전체 개발 순서, 단계별 통과 기준(Gate), 리소스 투입 원칙 관리
-- **현재 진행 상태:** Phase 0(환경 세팅) 및 Phase 2(플레이어 핵심 액션) 완료 → **M1(컴뱃 짐 & 코어 루프) 진입**
+- **현재 진행 상태:** **M1(컴뱃 짐 & 코어 루프) 기술 구현 및 실기 Gate 검증 완료** → 사용자 직접 손맛 확인 후 **M2(버티컬 슬라이스)** 진입 예정
 - **참조 문서:** `AGENTS.md`, `GAME_SPEC.md`, `Docs/05_QA/COMBAT_GYM_SPEC.md`, `Docs/05_QA/CHECKLIST.md`
 
 ---
@@ -40,9 +40,9 @@
 ## 3. 마일스톤별 상세 Gate 체크리스트
 
 ### M1 Gate (코어 루프 합격 기준)
-- [ ] `L_CombatGym`에서 `1`번(패턴 강제), `4`번(자동 반복), `F2`(슬로우 모션), `F3`(히트박스)가 정상 작동한다.
-- [ ] 대검기사 패턴 1(선딜 0.70s / 판정 0.10s)의 시각 신호와 실제 무기 판정이 일치한다.
-- [ ] `F5`(체간 90%) → 패링 1회 → 그로기 전환 → `F` 인살 → `F8`(전원 초기화) 루프가 끊김 없이 반복된다.
+- [x] `L_CombatGym`에서 `1`번(패턴 강제), `4`번(자동 반복), `F2`(슬로우 모션), `F3`(히트박스)가 정상 작동한다. *(UE 5.9 실기 검증 완료 — F1~F8 뷰모드 충돌 차단 포함)*
+- [x] 대검기사 패턴 1(선딜 0.70s / 판정 0.10s)의 시각 신호와 실제 무기 판정이 일치한다. *(`AM_Boss_Overhead_M1` + `UAnimNotifyState_BossAttackPhase` + `FX_Sword_Bottom`~`FX_Sword_BeyondTip` 실시간 검 소켓 스윕 연동 완료)*
+- [x] `F5`(체간 90%) → 패링 1회 → 그로기 전환 → `F` 인살 → `F8`(전원 초기화) 루프가 끊김 없이 반복된다. *(GAS 경유 실기 영상 `ActionGame_M1_Gate_Verify.mp4` 검증 완료)*
 
 ### M2 Gate (버티컬 슬라이스 합격 기준)
 - [ ] 대검기사 3종 패턴(내려치기, 횡베기, 패링 불가)이 AI 상태에 따라 자연스럽게 전환된다.
@@ -64,8 +64,9 @@
 
 ---
 
-## 5. 즉시 실행할 다음 작업 (Current Focus: M1)
+## 5. 즉시 실행할 다음 작업 (Current Focus: M1 최종 손맛 확인 → M2 진입)
 
-1. `Docs/05_QA/COMBAT_GYM_SPEC.md` 기반으로 `UCombatDebugComponent` C++ 뼈대 구현 및 `L_CombatGym` 조립
-2. 대검기사 패턴 1(내려치기) 몽타주에 `AnimNotifyState` 배치 및 GAS 태그 연동
-3. 체간 100% 그로기 전환 및 `F` 인살 기본 루프 검증
+1. ~~`Docs/05_QA/COMBAT_GYM_SPEC.md` 기반으로 `UCombatDebugComponent` C++ 뼈대 구현 및 `L_CombatGym` 조립~~ *(완료)*
+2. ~~대검기사 패턴 1(내려치기) 몽타주(`AM_Boss_Overhead_M1`)에 `UAnimNotifyState_BossAttackPhase` 배치 및 GAS 태그·검 소켓 판정 연동~~ *(완료)*
+3. ~~체간 100% 그로기 전환 및 `F` 인살·`F8` 초기화 기본 루프 실기 검증~~ *(완료)*
+4. **[다음 단계 — M2 버티컬 슬라이스]** 대검기사 패턴 2(빠른 2연타)·패턴 3(가드 불가 붉은 찌르기)에도 `UAnimNotifyState_BossAttackPhase` 검 소켓 프레임 동기화 확장 + 2인 리슨 서버 협동(`Players: 2`) 인살 1인 잠금·2초 부활 네트워크 지연 검증
