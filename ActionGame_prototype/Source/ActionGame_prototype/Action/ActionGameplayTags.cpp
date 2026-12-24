@@ -21,4 +21,14 @@ namespace ActionGameplayTags
 
 	// Debuffs
 	UE_DEFINE_GAMEPLAY_TAG(Debuff_SoulMark, "Debuff.SoulMark");
+
+	// Boss Combat States
+	UE_DEFINE_GAMEPLAY_TAG(Boss_State_Windup, "Boss.State.Windup");
+	UE_DEFINE_GAMEPLAY_TAG(Boss_State_Active, "Boss.State.Active");
+	UE_DEFINE_GAMEPLAY_TAG(Boss_State_Groggy, "Boss.State.Groggy");
+
+	// Combat Gym Debug Tags
+	UE_DEFINE_GAMEPLAY_TAG(State_Debug_GodMode, "State.Debug.GodMode");
+	UE_DEFINE_GAMEPLAY_TAG(Data_Debug_SetPosture, "Data.Debug.SetPosture");
+	UE_DEFINE_GAMEPLAY_TAG(Data_Debug_SetHealth, "Data.Debug.SetHealth");
 }

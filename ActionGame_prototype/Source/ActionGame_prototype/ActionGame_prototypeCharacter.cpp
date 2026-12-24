@@ -7,6 +7,7 @@
 #include "Action/ActionGameplayAbilities.h"
 #include "Action/ActionBossCharacter.h"
 #include "Action/ActionVFXActor.h"
+#include "Action/ActionHD2DSpriteComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
@@ -131,6 +132,10 @@ AActionGame_prototypeCharacter::AActionGame_prototypeCharacter()
 	CombatFlashLight->SetIntensity(0.f);
 	CombatFlashLight->SetAttenuationRadius(380.f);
 
+	// Optional HD-2D Pixel Sprite Billboard (activated only when launched with -HD2DMode)
+	HD2DSprite = CreateDefaultSubobject<UActionHD2DSpriteComponent>(TEXT("HD2DSprite"));
+	HD2DSprite->SetupAttachment(RootComponent);
+
 	// Real layered metallic deflect SFX + Kwang swing effort
 	static ConstructorHelpers::FObjectFinder<USoundBase> HighSfx(TEXT("/Game/HighResArt/Audio/SFX_DeflectHigh.SFX_DeflectHigh"));
 	if (HighSfx.Succeeded()) DeflectMetalHighSound = HighSfx.Object;
@@ -165,13 +170,19 @@ void AActionGame_prototypeCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	// Enforce fixed cinematic quarter-view camera close enough to showcase AAA armor, cloth cape & swordplay
+	const bool bHD2D = UActionHD2DSpriteComponent::IsHD2DModeActive();
 	if (CameraBoom)
 	{
 		CameraBoom->SetUsingAbsoluteRotation(true);
-		CameraBoom->TargetArmLength = 840.0f;
-		CameraBoom->SetWorldRotation(FRotator(-42.0f, -45.0f, 0.0f));
+		CameraBoom->TargetArmLength = bHD2D ? 1560.0f : 840.0f;
+		CameraBoom->SetWorldRotation(bHD2D ? FRotator(-28.0f, -45.0f, 0.0f) : FRotator(-42.0f, -45.0f, 0.0f));
 		CameraBoom->bUsePawnControlRotation = false;
 		CameraBoom->bDoCollisionTest = false;
+	}
+	if (FollowCamera && bHD2D)
+	{
+		// Classic Octopath-style telephoto diorama lens framing both fighters & dark gothic cathedral arches
+		FollowCamera->SetFieldOfView(38.0f);
 	}
 
 	// Override BP_ThirdPersonCharacter's Manny mesh with AAA Paragon Kwang Rosewood + Kwang AnimBP!
@@ -185,6 +196,10 @@ void AActionGame_prototypeCharacter::BeginPlay()
 			GetMesh()->SetAnimInstanceClass(KwangAnimBPClass);
 		}
 		GetMesh()->SetVisibility(true, true);
+	}
+	if (bHD2D && HD2DSprite && GetMesh())
+	{
+		HD2DSprite->InitializeHD2D(GetMesh(), 112, 245.f, 225.f, 4.f, 11.f, 1.95f);
 	}
 
 	if (AbilitySystemComponent)
@@ -249,8 +264,8 @@ void AActionGame_prototypeCharacter::PossessedBy(AController* NewController)
 
 	bDemoAutoPlayEnabled = FParse::Param(FCommandLine::Get(), TEXT("DemoAutoPlay"));
 
-	// Keep real 3D animated skeleton visible & apply 4K Dark-Iron Charcoal Armor PBR
-	if (GetMesh())
+	// Keep real 3D animated skeleton visible & apply 4K Dark-Iron Charcoal Armor PBR (skip override in HD-2D mode so Kwang's rich cloth/steel highlights read crisply!)
+	if (GetMesh() && !UActionHD2DSpriteComponent::IsHD2DModeActive())
 	{
 		GetMesh()->SetVisibility(true, true);
 		if (UMaterialInterface* DarkIron4K = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HighResArt/Materials/M_DarkIronArmor_4K.M_DarkIronArmor_4K")))
@@ -789,7 +804,15 @@ void AActionGame_prototypeCharacter::Server_SetDeflectState_Implementation(bool 
 			AbilitySystemComponent->AddLooseGameplayTag(ActionGameplayTags::State_Deflecting);
 		}
 
-		const float DeflectWindow = bIsResonanceActive ? 0.32f : 0.20f;
+		const FActionSkillDataRow* Row = GetSkillData(TEXT("Deflect"));
+		const float BaseWin = Row ? Row->SpecialDuration : 0.22f;
+		const float ResWin = Row ? Row->ResonanceBonusDuration : 0.34f;
+		const float DeflectWindow = bIsResonanceActive ? ResWin : BaseWin;
+		if (GetWorld())
+		{
+			LastDeflectAttemptTime = GetWorld()->GetTimeSeconds();
+			DeflectWindowEndTime = LastDeflectAttemptTime + DeflectWindow;
+		}
 		GetWorldTimerManager().SetTimer(DeflectWindowTimerHandle, [this]()
 		{
 			bIsDeflecting = false;
@@ -1227,8 +1250,12 @@ bool AActionGame_prototypeCharacter::Server_ReceiveEnemyAttack(AActor* Attacker,
 	LastDamageTime = GetWorld()->GetTimeSeconds();
 
 	// 2. Perfect Deflect (only on deflectable attacks)
+	const float NowTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if (!bUnblockable && bIsDeflecting)
 	{
+		const float RemainingWin = FMath::Max(0.f, DeflectWindowEndTime - NowTime);
+		OnParryEvaluated.Broadcast(true, RemainingWin, GetActorLocation() + FVector(0.f, 0.f, 45.f));
+
 		AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + 20.f, 0.f, AttributeSet->GetMaxSoul()));
 		AttributeSet->SetPosture(FMath::Clamp(AttributeSet->GetPosture() + PostureDamage * 0.25f, 0.f, AttributeSet->GetMaxPosture() - 1.f));
 
@@ -1242,6 +1269,21 @@ bool AActionGame_prototypeCharacter::Server_ReceiveEnemyAttack(AActor* Attacker,
 		Multicast_PlayCombatFX(GetActorLocation() + FVector(0.f, 0.f, 35.f), HitDir, 1);
 		Client_ShowFeedback(TEXT("PERFECT DEFLECT! (+20 SOUL / Q EMPOWERED)"), FLinearColor(1.f, 0.85f, 0.15f));
 		return true;
+	}
+
+	// Compute timing offset telemetry for failed parry attempts (negative = early / window expired, positive = late/no guard)
+	if (!bUnblockable)
+	{
+		const float DeltaSinceExpire = NowTime - DeflectWindowEndTime;
+		const float ReportedOffset = (DeltaSinceExpire >= 0.f && DeltaSinceExpire < 1.0f) ? -DeltaSinceExpire : 0.0f;
+		OnParryEvaluated.Broadcast(false, ReportedOffset, GetActorLocation() + FVector(0.f, 0.f, 45.f));
+	}
+
+	// GAS-routed Debug GodMode check: allows observing patterns & practicing parries without dying
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(ActionGameplayTags::State_Debug_GodMode))
+	{
+		Client_ShowFeedback(TEXT("GOD MODE (GAS State.Debug.GodMode)"), FLinearColor(0.35f, 1.f, 0.85f));
+		return false;
 	}
 
 	// 3. Normal Guard (blocks HP, increases Posture)
@@ -1329,6 +1371,46 @@ void AActionGame_prototypeCharacter::PlayLayeredDeflectSound(FVector Location)
 	}
 }
 
+void AActionGame_prototypeCharacter::ResetPlayerCombatState(const FTransform& ResetTransform)
+{
+	GetWorldTimerManager().ClearTimer(AttackActiveTimerHandle);
+	GetWorldTimerManager().ClearTimer(AttackRecoveryTimerHandle);
+	GetWorldTimerManager().ClearTimer(DeflectWindowTimerHandle);
+	GetWorldTimerManager().ClearTimer(InvulnTimerHandle);
+	GetWorldTimerManager().ClearTimer(HitstopTimerHandle);
+	GetWorldTimerManager().ClearTimer(ResonanceTimerHandle);
+	GetWorldTimerManager().ClearTimer(EmpoweredTimerHandle);
+
+	bIsAttacking = false;
+	bAttackActiveWindow = false;
+	bIsDeflecting = false;
+	bIsGuarding = false;
+	bIsInvulnerable = false;
+	bIsDowned = false;
+	bIsExecuting = false;
+	bIsResonanceActive = false;
+	bPostDeflectEmpowered = false;
+	ComboStep = 0;
+	ReviveProgress = 0.f;
+	BufferedInput = EBufferedCombatInput::None;
+	QuickStepReadyTime = 0.f;
+	ShadowRushReadyTime = 0.f;
+	AbyssalHookReadyTime = 0.f;
+	ResonanceReadyTime = 0.f;
+	CustomTimeDilation = 1.0f;
+
+	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInst->Montage_Stop(0.05f);
+	}
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	}
+	SetActorTransform(ResetTransform, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
 void AActionGame_prototypeCharacter::TriggerDirectionalCameraShake(FVector HitDirection, float Intensity)
 {
 	if (!IsLocallyControlled()) return;
@@ -1364,6 +1446,20 @@ void AActionGame_prototypeCharacter::UpdateSwordVisualPose(float DeltaTime)
 
 void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVector Location, FVector Direction, int32 FxType)
 {
+	if (HD2DSprite && UActionHD2DSpriteComponent::IsHD2DModeActive())
+	{
+		switch (FxType)
+		{
+		case 0: HD2DSprite->TriggerJuicePunch(FLinearColor(0.22f, 0.28f, 0.38f), 1.10f, 0.93f); break;
+		case 1: HD2DSprite->TriggerJuicePunch(FLinearColor(0.85f, 0.62f, 0.14f), 1.15f, 0.90f); break;
+		case 3: HD2DSprite->TriggerJuicePunch(FLinearColor(0.10f, 0.45f, 0.65f), 1.18f, 0.88f); break;
+		case 4: HD2DSprite->TriggerJuicePunch(FLinearColor(0.18f, 0.50f, 0.72f), 1.14f, 0.90f); break;
+		case 7: HD2DSprite->TriggerJuicePunch(FLinearColor(0.90f, 0.60f, 0.12f), 1.16f, 0.88f); break;
+		case 8: HD2DSprite->TriggerJuicePunch(FLinearColor(0.85f, 0.12f, 0.12f), 0.90f, 1.10f); break;
+		default: break;
+		}
+	}
+
 	const FRotator DirRot = Direction.Rotation();
 	switch (FxType)
 	{

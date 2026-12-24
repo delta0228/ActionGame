@@ -3,6 +3,7 @@
 #include "Action/ActionAttributeSet.h"
 #include "Action/ActionGameplayTags.h"
 #include "Action/ActionVFXActor.h"
+#include "Action/ActionHD2DSpriteComponent.h"
 #include "ActionGame_prototypeCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
@@ -95,6 +96,10 @@ AActionBossCharacter::AActionBossCharacter()
 	TelegraphLight->SetIntensity(0.f);
 	TelegraphLight->SetAttenuationRadius(380.f);
 
+	// Optional HD-2D Pixel Sprite Billboard (activated only when launched with -HD2DMode)
+	HD2DSprite = CreateDefaultSubobject<UActionHD2DSpriteComponent>(TEXT("HD2DSprite"));
+	HD2DSprite->SetupAttachment(RootComponent);
+
 	// GAS components (Minimal replication for AI boss)
 	AbilitySystemComponent = CreateDefaultSubobject<UActionAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
@@ -124,6 +129,11 @@ void AActionBossCharacter::BeginPlay()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	}
+
+	if (UActionHD2DSpriteComponent::IsHD2DModeActive() && HD2DSprite && GetMesh())
+	{
+		HD2DSprite->InitializeHD2D(GetMesh(), 144, 385.f, 340.f, 14.f, 10.f, 1.95f);
 	}
 
 	// Phase 0: Load Data-Driven Boss Config & Pattern Table (with safe fallback if not yet imported)
@@ -223,6 +233,114 @@ float AActionBossCharacter::GetMaxPosture() const
 	return AttributeSet ? AttributeSet->GetMaxPosture() : 100.f;
 }
 
+float AActionBossCharacter::GetPostureRecoveryDelayRemaining() const
+{
+	if (!GetWorld()) return 0.f;
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float NormalReady = LastHitOrDeflectTime + PostureDecayDelay;
+	const float EffectiveReady = FMath::Max(NormalReady, PostureRecoveryPausedUntil);
+	return FMath::Max(0.f, EffectiveReady - Now);
+}
+
+void AActionBossCharacter::SetAIEnabled(bool bEnable)
+{
+	bAIEnabled = bEnable;
+	if (!bAIEnabled && GetCharacterMovement())
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+}
+
+void AActionBossCharacter::SyncPhaseGameplayTags()
+{
+	if (!AbilitySystemComponent) return;
+
+	auto SetTagState = [this](const FGameplayTag& Tag, bool bShouldHave)
+	{
+		const bool bHas = AbilitySystemComponent->HasMatchingGameplayTag(Tag);
+		if (bShouldHave && !bHas)
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(Tag);
+		}
+		else if (!bShouldHave && bHas)
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(Tag);
+		}
+	};
+
+	SetTagState(ActionGameplayTags::Boss_State_Windup, CurrentPhase == EBossActionPhase::WindUp);
+	SetTagState(ActionGameplayTags::Boss_State_Active, CurrentPhase == EBossActionPhase::Active);
+	SetTagState(ActionGameplayTags::Boss_State_Groggy, CurrentPhase == EBossActionPhase::PostureBroken);
+	SetTagState(ActionGameplayTags::State_PostureBroken, CurrentPhase == EBossActionPhase::PostureBroken);
+	SetTagState(ActionGameplayTags::State_Executing, CurrentPhase == EBossActionPhase::BeingExecuted);
+}
+
+void AActionBossCharacter::ForceStartPattern(EBossAttackPattern Pattern)
+{
+	if (!HasAuthority() || Pattern == EBossAttackPattern::None)
+	{
+		return;
+	}
+
+	if (IsDead())
+	{
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		Multicast_PlayDeathState(false);
+	}
+
+	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
+	GetWorldTimerManager().ClearTimer(SecondHitTimerHandle);
+	ExecutingPlayer = nullptr;
+	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInst->Montage_Stop(0.05f);
+	}
+	CurrentPhase = EBossActionPhase::Idle;
+	SyncPhaseGameplayTags();
+	StartPattern(Pattern);
+}
+
+void AActionBossCharacter::TriggerPostureBrokenFromGAS()
+{
+	if (!HasAuthority() || IsDead()) return;
+	if (CurrentPhase == EBossActionPhase::PostureBroken || CurrentPhase == EBossActionPhase::BeingExecuted)
+	{
+		return;
+	}
+	LastHitOrDeflectTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	EnterPostureBroken();
+}
+
+void AActionBossCharacter::ResetBossCombatState(const FTransform& ResetTransform)
+{
+	if (!HasAuthority()) return;
+
+	GetWorldTimerManager().ClearAllTimersForObject(this);
+	ExecutingPlayer = nullptr;
+	CurrentPattern = EBossAttackPattern::None;
+	CurrentPhase = EBossActionPhase::Idle;
+	WindUpElapsed = 0.f;
+	bStrikeFiredByNotify = false;
+	NextAttackCooldown = 1.5f;
+	PostureRecoveryPausedUntil = 0.f;
+	LastHitOrDeflectTime = -100.f;
+	CustomTimeDilation = 1.0f;
+
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Multicast_PlayDeathState(false);
+
+	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInst->Montage_Stop(0.05f);
+	}
+
+	SetActorTransform(ResetTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	SyncPhaseGameplayTags();
+}
+
 void AActionBossCharacter::UpdateSwordVisualPose(float DeltaTime)
 {
 	// Tasteful rim highlight light (weapon & helmet now follow real skeletal hand_r & head bones!)
@@ -249,6 +367,22 @@ void AActionBossCharacter::UpdateSwordVisualPose(float DeltaTime)
 		else
 		{
 			TelegraphLight->SetIntensity(FMath::FInterpTo(TelegraphLight->Intensity, 0.f, DeltaTime, 10.f));
+		}
+	}
+
+	if (HD2DSprite && UActionHD2DSpriteComponent::IsHD2DModeActive())
+	{
+		if (CurrentPhase == EBossActionPhase::PostureBroken)
+		{
+			HD2DSprite->SetVisualHighlight(FLinearColor(1.08f, 0.98f, 0.82f), FLinearColor(0.45f, 0.32f, 0.06f), 0.48f);
+		}
+		else if ((CurrentPhase == EBossActionPhase::WindUp || CurrentPhase == EBossActionPhase::Active) && CurrentPattern == EBossAttackPattern::RedThrust)
+		{
+			HD2DSprite->SetVisualHighlight(FLinearColor(1.20f, 0.72f, 0.72f), FLinearColor(0.85f, 0.06f, 0.06f), 0.52f);
+		}
+		else
+		{
+			HD2DSprite->SetVisualHighlight(FLinearColor::White, FLinearColor::Black, 0.40f);
 		}
 	}
 }
@@ -278,7 +412,7 @@ AActionGame_prototypeCharacter* AActionBossCharacter::FindNearestLivingPlayer() 
 
 void AActionBossCharacter::UpdateBossAI(float DeltaTime)
 {
-	if (CurrentPhase != EBossActionPhase::Idle)
+	if (!bAIEnabled || CurrentPhase != EBossActionPhase::Idle)
 	{
 		return;
 	}
@@ -354,6 +488,7 @@ void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 	CurrentPhase = EBossActionPhase::WindUp;
 	WindUpElapsed = 0.f;
 	bStrikeFiredByNotify = false;
+	SyncPhaseGameplayTags();
 
 	// Pull exact timings, damage, range, and PlayRate from DT_BossPatterns (fallback defaults if absent)
 	if (const FActionBossPatternRow* Row = GetPatternRow(Pattern))
@@ -418,6 +553,7 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 	}
 
 	CurrentPhase = EBossActionPhase::Active;
+	SyncPhaseGameplayTags();
 
 	const FVector Origin = GetActorLocation();
 	const FVector Forward = GetActorForwardVector();
@@ -474,6 +610,7 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 		if (CurrentPhase == EBossActionPhase::Active)
 		{
 			CurrentPhase = EBossActionPhase::Recovery;
+			SyncPhaseGameplayTags();
 			GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
 			{
 				if (CurrentPhase == EBossActionPhase::Recovery)
@@ -481,6 +618,7 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 					CurrentPhase = EBossActionPhase::Idle;
 					CurrentPattern = EBossAttackPattern::None;
 					NextAttackCooldown = ActivePatternData.NextCooldown;
+					SyncPhaseGameplayTags();
 				}
 			}, ActivePatternData.RecoveryTime, false);
 		}
@@ -532,11 +670,7 @@ void AActionBossCharacter::EnterPostureBroken()
 
 	CurrentPhase = EBossActionPhase::PostureBroken;
 	CurrentPattern = EBossAttackPattern::None;
-
-	if (AbilitySystemComponent)
-	{
-		AbilitySystemComponent->AddLooseGameplayTag(ActionGameplayTags::State_PostureBroken);
-	}
+	SyncPhaseGameplayTags();
 
 	Multicast_PlayPostureBrokenFX();
 
@@ -551,10 +685,7 @@ void AActionBossCharacter::EnterPostureBroken()
 			{
 				AttributeSet->SetPosture(AttributeSet->GetMaxPosture() * 0.45f);
 			}
-			if (AbilitySystemComponent)
-			{
-				AbilitySystemComponent->RemoveLooseGameplayTag(ActionGameplayTags::State_PostureBroken);
-			}
+			SyncPhaseGameplayTags();
 		}
 	}, 5.0f, false);
 }
@@ -575,11 +706,7 @@ bool AActionBossCharacter::Server_TryLockExecution(AActionGame_prototypeCharacte
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	ExecutingPlayer = Executor;
 	CurrentPhase = EBossActionPhase::BeingExecuted;
-
-	if (AbilitySystemComponent)
-	{
-		AbilitySystemComponent->AddLooseGameplayTag(ActionGameplayTags::State_Executing);
-	}
+	SyncPhaseGameplayTags();
 
 	// Deal heavy execution impact after short dramatic beat (other party members can still attack freely)
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this, &AActionBossCharacter::FinishExecution, 0.85f, false);
@@ -630,6 +757,7 @@ void AActionBossCharacter::HandleDeath()
 	CurrentPhase = EBossActionPhase::Dead;
 	CurrentPattern = EBossAttackPattern::None;
 	ExecutingPlayer = nullptr;
+	SyncPhaseGameplayTags();
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -730,6 +858,10 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 	}
 
 	const bool bIsRed = (Pattern == EBossAttackPattern::RedThrust);
+	if (HD2DSprite && UActionHD2DSpriteComponent::IsHD2DModeActive())
+	{
+		HD2DSprite->TriggerJuicePunch(bIsRed ? FLinearColor(0.90f, 0.08f, 0.08f) : FLinearColor(0.55f, 0.42f, 0.18f), 1.12f, 0.91f);
+	}
 	if (Pattern == EBossAttackPattern::SlowOverhead && GroundSmashVFX)
 	{
 		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), GroundSmashVFX, StrikeOrigin + StrikeDir * 145.f - FVector(0.f, 0.f, 95.f), StrikeDir.Rotation(), FVector(0.85f));
@@ -747,6 +879,10 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 
 void AActionBossCharacter::Multicast_PlayPostureBrokenFX_Implementation()
 {
+	if (HD2DSprite && UActionHD2DSpriteComponent::IsHD2DModeActive())
+	{
+		HD2DSprite->TriggerJuicePunch(FLinearColor(0.85f, 0.62f, 0.14f), 1.14f, 0.88f);
+	}
 	if (SparksVFX)
 	{
 		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), SparksVFX, GetActorLocation() + FVector(0.f, 0.f, 35.f), FRotator::ZeroRotator, FVector(2.2f));

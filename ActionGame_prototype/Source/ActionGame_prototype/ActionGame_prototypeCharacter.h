@@ -20,10 +20,13 @@ class USkeletalMesh;
 class UAnimInstance;
 class UActionAbilitySystemComponent;
 class UActionAttributeSet;
+class UActionHD2DSpriteComponent;
 class AActionBossCharacter;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnActionParryEvaluated, bool, bSuccess, float, OffsetSeconds, FVector, WorldLocation);
 
 UENUM(BlueprintType)
 enum class EBufferedCombatInput : uint8
@@ -115,6 +118,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UPointLightComponent> CombatFlashLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UActionHD2DSpriteComponent> HD2DSprite;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
 	TObjectPtr<UParticleSystem> DeflectSparksVFX;
@@ -245,6 +251,14 @@ public:
 	/** Show floating HUD feedback locally. */
 	void ShowFeedback(const FString& Text, const FLinearColor& Color, float Duration = 1.2f);
 
+	/** Event fired whenever an enemy attack resolves against Deflect/Guard/Hit (used by UI / Combat Gym telemetry without coupling). */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
+	FOnActionParryEvaluated OnParryEvaluated;
+
+	/** Resets combat runtime timers/flags/transform cleanly (Attribute/Tag reset handled via GAS GameplayEffect). */
+	UFUNCTION(BlueprintCallable, Category = "Combat|State")
+	void ResetPlayerCombatState(const FTransform& ResetTransform);
+
 	/** Directional camera shake (0.12s, zero isometric motion sickness). */
 	void TriggerDirectionalCameraShake(FVector HitDirection, float Intensity);
 
@@ -321,6 +335,8 @@ protected:
 	bool bHoldingExecuteKey = false;
 	float LastAttackTime = -10.f;
 	float LastDamageTime = -10.f;
+	float DeflectWindowEndTime = -10.f;
+	float LastDeflectAttemptTime = -10.f;
 
 	// Input Buffer (0.18s per GAS_AND_NETWORK.md)
 	EBufferedCombatInput BufferedInput = EBufferedCombatInput::None;

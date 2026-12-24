@@ -1,4 +1,8 @@
 #include "Action/ActionArenaEnvironment.h"
+#include "Action/ActionHD2DSpriteComponent.h"
+#include "Action/ActionBossCharacter.h"
+#include "ActionGame_prototypeCharacter.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -274,6 +278,22 @@ void AActionArenaEnvironment::BeginPlay()
 	MoonPool->SetAttenuationRadius(1500.f);
 	MoonPool->SetCastShadows(false);
 	MoonPool->RegisterComponent();
+
+	// HD-2D Mode: Octopath-style Tilt-Shift Miniature Diorama Bokeh DoF + Enhanced Bloom & Warmth
+	if (UActionHD2DSpriteComponent::IsHD2DModeActive() && CinematicPostProcess)
+	{
+		CinematicPostProcess->Settings.bOverride_DepthOfFieldFstop = true;
+		CinematicPostProcess->Settings.DepthOfFieldFstop = 2.0f;
+		CinematicPostProcess->Settings.bOverride_DepthOfFieldSensorWidth = true;
+		CinematicPostProcess->Settings.DepthOfFieldSensorWidth = 36.f;
+		CinematicPostProcess->Settings.bOverride_DepthOfFieldFocalDistance = true;
+		CinematicPostProcess->Settings.DepthOfFieldFocalDistance = 1560.f;
+		CinematicPostProcess->Settings.BloomIntensity = 0.78f;
+		CinematicPostProcess->Settings.BloomThreshold = 1.30f;
+		CinematicPostProcess->Settings.VignetteIntensity = 0.56f;
+		CinematicPostProcess->Settings.ColorSaturation = FVector4(1.04f, 1.03f, 1.06f, 1.0f);
+		CinematicPostProcess->Settings.ColorContrast = FVector4(1.10f, 1.10f, 1.12f, 1.0f);
+	}
 }
 
 void AActionArenaEnvironment::Tick(float DeltaTime)
@@ -287,6 +307,31 @@ void AActionArenaEnvironment::Tick(float DeltaTime)
 		{
 			const float Flicker = 1.0f + 0.16f * FMath::Sin(T * 8.2f + i * 1.9f) + 0.08f * FMath::Sin(T * 19.1f + i * 3.1f);
 			TorchLights[i]->SetIntensity(TorchBaseIntensities[i] * Flicker);
+		}
+	}
+
+	// Keep HD-2D Tilt-Shift Depth of Field razor-focused on the fighting characters while blurring foreground & background arches!
+	if (UActionHD2DSpriteComponent::IsHD2DModeActive() && CinematicPostProcess)
+	{
+		if (APlayerCameraManager* CamMgr = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0))
+		{
+			const FVector CamLoc = CamMgr->GetCameraLocation();
+			FVector FocusTarget = GetActorLocation();
+			if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0))
+			{
+				FocusTarget = PlayerPawn->GetActorLocation();
+				if (AActor* Boss = UGameplayStatics::GetActorOfClass(GetWorld(), AActionBossCharacter::StaticClass()))
+				{
+					FocusTarget = FMath::Lerp(FocusTarget, Boss->GetActorLocation(), 0.45f);
+				}
+			}
+			const float TargetDist = FVector::Dist(CamLoc, FocusTarget);
+			CinematicPostProcess->Settings.DepthOfFieldFocalDistance = FMath::FInterpTo(
+				CinematicPostProcess->Settings.DepthOfFieldFocalDistance,
+				TargetDist,
+				DeltaTime,
+				8.f
+			);
 		}
 	}
 }

@@ -15,6 +15,7 @@ class UAnimMontage;
 class UAnimSequence;
 class USoundBase;
 class UParticleSystem;
+class UActionHD2DSpriteComponent;
 class AActionGame_prototypeCharacter;
 
 UENUM(BlueprintType)
@@ -59,6 +60,10 @@ public:
 	/** True for Boss/Large enemies (E hook zips player to boss); false for small enemies (E hook pulls enemy). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
 	bool bIsBoss = true;
+
+	/** When false, boss holds position without autonomous chasing/attacking (e.g. Combat Gym Zone A Sandbag). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AI")
+	bool bAIEnabled = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
 	FText DisplayName = FText::FromString(TEXT("GREATSWORD KNIGHT"));
@@ -120,6 +125,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UPointLightComponent> TelegraphLight;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UActionHD2DSpriteComponent> HD2DSprite;
+
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
 	EBossAttackPattern CurrentPattern = EBossAttackPattern::None;
 
@@ -147,6 +155,29 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Combat|Attributes")
 	float GetMaxPosture() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|State")
+	float GetPostureRecoveryDelayRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|State")
+	float GetCurrentStrikeRange() const { return ActivePatternData.StrikeRange; }
+
+	UFUNCTION(BlueprintPure, Category = "Combat|AI")
+	bool IsAIEnabled() const { return bAIEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|AI")
+	void SetAIEnabled(bool bEnable);
+
+	/** Cancels current boss action/montage and immediately starts the specified pattern (Server-authoritative). */
+	UFUNCTION(BlueprintCallable, Category = "Combat|AI")
+	void ForceStartPattern(EBossAttackPattern Pattern);
+
+	/** Called by UActionAttributeSet::PostGameplayEffectExecute when a GAS GE pushes Posture to 100%. */
+	void TriggerPostureBrokenFromGAS();
+
+	/** Resets boss phase, timers, collision, and location back to clean Idle state (HP/Posture handled via GAS GE). */
+	UFUNCTION(BlueprintCallable, Category = "Combat|AI")
+	void ResetBossCombatState(const FTransform& ResetTransform);
 
 	/** Server-authoritative damage & posture application. */
 	UFUNCTION(BlueprintCallable, Category = "Combat")
@@ -179,6 +210,7 @@ public:
 protected:
 	void UpdateBossAI(float DeltaTime);
 	void StartPattern(EBossAttackPattern Pattern);
+	void SyncPhaseGameplayTags();
 	const FActionBossPatternRow* GetPatternRow(EBossAttackPattern Pattern) const;
 	void ExecutePatternStrike(bool bIsSecondHit);
 	void EnterPostureBroken();

@@ -1,4 +1,5 @@
 #include "Action/ActionAttributeSet.h"
+#include "Action/ActionBossCharacter.h"
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
 
@@ -52,7 +53,17 @@ void UActionAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 	}
 	else if (Data.EvaluatedData.Attribute == GetPostureAttribute())
 	{
-		SetPosture(FMath::Clamp(GetPosture(), 0.f, GetMaxPosture()));
+		const float ClampedPosture = FMath::Clamp(GetPosture(), 0.f, GetMaxPosture());
+		SetPosture(ClampedPosture);
+
+		// Route 100% Posture via GAS GameplayEffect into the exact same boss groggy path as real combat
+		if (ClampedPosture >= GetMaxPosture() && GetMaxPosture() > 0.f)
+		{
+			if (AActionBossCharacter* Boss = Cast<AActionBossCharacter>(GetOwningActor()))
+			{
+				Boss->TriggerPostureBrokenFromGAS();
+			}
+		}
 	}
 	else if (Data.EvaluatedData.Attribute == GetSoulAttribute())
 	{

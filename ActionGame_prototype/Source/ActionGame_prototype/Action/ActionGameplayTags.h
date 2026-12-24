@@ -24,4 +24,14 @@ namespace ActionGameplayTags
 
 	// Debuffs
 	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Debuff_SoulMark);
+
+	// Boss Combat States (synced with ActionBossCharacter phases & CombatGym monitor)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Boss_State_Windup);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Boss_State_Active);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Boss_State_Groggy);
+
+	// Combat Gym Debug Tags (GAS-routed GodMode & SetByCaller data tags)
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debug_GodMode);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Debug_SetPosture);
+	UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Debug_SetHealth);
 }
