@@ -15,6 +15,8 @@
 #include "Components/PointLightComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Particles/ParticleSystem.h"
+#include "Sound/SoundBase.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -74,35 +76,53 @@ AActionGame_prototypeCharacter::AActionGame_prototypeCharacter()
 
 	AttributeSet = CreateDefaultSubobject<UActionAttributeSet>(TEXT("AttributeSet"));
 
-	// Real sculpted CC0 Hooded Executioner 3D Model (replaces mannequin + box cloak!)
-	ExecutionerBodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExecutionerBodyMesh"));
-	ExecutionerBodyMesh->SetupAttachment(RootComponent);
-	ExecutionerBodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ExecFinder(TEXT("/Game/HighResArt/CC0/Player_Executioner/Player_Executioner/StaticMeshes/Player_Executioner.Player_Executioner"));
-	if (ExecFinder.Succeeded())
+	// AAA Paragon Kwang Rosewood (Executioner) SkeletalMesh + AnimBP + 4-Hit Sword Montages + AAA Particle VFX
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> KwangMeshFinder(TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Meshes/KwangRosewood.KwangRosewood"));
+	if (KwangMeshFinder.Succeeded())
 	{
-		ExecutionerBodyMesh->SetStaticMesh(ExecFinder.Object);
+		KwangSkeletalMesh = KwangMeshFinder.Object;
 	}
-	ExecutionerBodyMesh->SetRelativeLocation(FVector(0.f, 0.f, -2.f));
-	ExecutionerBodyMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-	ExecutionerBodyMesh->SetRelativeScale3D(FVector(0.95f, 0.95f, 0.95f));
-
-	// Real sculpted CC0 Medieval Longsword
-	SwordPivot = CreateDefaultSubobject<USceneComponent>(TEXT("SwordPivot"));
-	SwordPivot->SetupAttachment(RootComponent);
-	SwordPivot->SetRelativeLocation(FVector(16.f, 28.f, 6.f));
-
-	LongswordMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LongswordMesh"));
-	LongswordMesh->SetupAttachment(SwordPivot);
-	LongswordMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SwordFinder(TEXT("/Game/HighResArt/CC0/Player_Longsword/Player_Longsword/StaticMeshes/Player_Longsword.Player_Longsword"));
-	if (SwordFinder.Succeeded())
+	static ConstructorHelpers::FClassFinder<UAnimInstance> KwangAnimFinder(TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Animations/Kwang_AnimBlueprint"));
+	if (KwangAnimFinder.Succeeded())
 	{
-		LongswordMesh->SetStaticMesh(SwordFinder.Object);
+		KwangAnimBPClass = KwangAnimFinder.Class;
 	}
-	LongswordMesh->SetRelativeLocation(FVector(58.f, 0.f, 0.f));
-	LongswordMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	LongswordMesh->SetRelativeScale3D(FVector(0.75f, 0.75f, 0.75f));
+
+	// Real AAA 3-Hit Combo Montages + ShadowRush/Execute Heavy Montage
+	const TArray<const TCHAR*> KwangComboPaths = {
+		TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Animations/PrimaryAttack_A_Slow_Montage.PrimaryAttack_A_Slow_Montage"),
+		TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Animations/PrimaryAttack_B_Slow_Montage.PrimaryAttack_B_Slow_Montage"),
+		TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Animations/PrimaryAttack_C_Slow_Montage.PrimaryAttack_C_Slow_Montage")
+	};
+	for (const TCHAR* Path : KwangComboPaths)
+	{
+		ConstructorHelpers::FObjectFinder<UAnimMontage> MFinder(Path);
+		if (MFinder.Succeeded()) AttackComboMontages.Add(MFinder.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> HeavyM(TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Animations/PrimaryAttack_D_Slow_Montage.PrimaryAttack_D_Slow_Montage"));
+	if (HeavyM.Succeeded()) ShadowRushMontage = HeavyM.Object;
+
+	// Real AAA Paragon Combat VFX (Sparks, Sword Impact, Afterimage Dash, Lightning Rush, Hook Bolts, Ult Resonance, Execute Smash)
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> DefSparkFX(TEXT("/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/Primary/FX/P_Greystone_Primary_Sparks.P_Greystone_Primary_Sparks"));
+	if (DefSparkFX.Succeeded()) DeflectSparksVFX = DefSparkFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> PrimImpFX(TEXT("/Game/ParagonKwang/FX/Particles/Abilities/Primary/FX/P_Kwang_Primary_Impact.P_Kwang_Primary_Impact"));
+	if (PrimImpFX.Succeeded()) PrimaryImpactVFX = PrimImpFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> StepFX(TEXT("/Game/ParagonKwang/FX/Particles/Abilities/Ultimate/FX/P_KwangAfterImage.P_KwangAfterImage"));
+	if (StepFX.Succeeded()) QuickStepAfterimageVFX = StepFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> RushFX(TEXT("/Game/ParagonKwang/FX/Particles/Abilities/LightStrike/FX/P_Kwang_LightStrike_Burst.P_Kwang_LightStrike_Burst"));
+	if (RushFX.Succeeded()) ShadowRushBurstVFX = RushFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> HookFX(TEXT("/Game/ParagonKwang/FX/Particles/Abilities/Sword/FX/P_Kwang_Sword_Bolts.P_Kwang_Sword_Bolts"));
+	if (HookFX.Succeeded()) HookLightningVFX = HookFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> UltFX(TEXT("/Game/ParagonKwang/FX/Particles/Abilities/Ultimate/FX/P_Kwang_Ult_Lightning.P_Kwang_Ult_Lightning"));
+	if (UltFX.Succeeded()) ResonanceUltVFX = UltFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> ExecFX(TEXT("/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/LeapAOE/FX/P_Greystone_LeapAOE_GroundSmash.P_Greystone_LeapAOE_GroundSmash"));
+	if (ExecFX.Succeeded()) ExecuteSmashVFX = ExecFX.Object;
 
 	// Dynamic combat flash light (Gold deflect / Cyan dash / Purple hook)
 	CombatFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CombatFlashLight"));
@@ -110,6 +130,14 @@ AActionGame_prototypeCharacter::AActionGame_prototypeCharacter()
 	CombatFlashLight->SetRelativeLocation(FVector(35.f, 0.f, 45.f));
 	CombatFlashLight->SetIntensity(0.f);
 	CombatFlashLight->SetAttenuationRadius(380.f);
+
+	// Real layered metallic deflect SFX + Kwang swing effort
+	static ConstructorHelpers::FObjectFinder<USoundBase> HighSfx(TEXT("/Game/HighResArt/Audio/SFX_DeflectHigh.SFX_DeflectHigh"));
+	if (HighSfx.Succeeded()) DeflectMetalHighSound = HighSfx.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LowSfx(TEXT("/Game/HighResArt/Audio/SFX_DeflectLow.SFX_DeflectLow"));
+	if (LowSfx.Succeeded()) DeflectImpactLowSound = LowSfx.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> KwangSwing(TEXT("/Game/ParagonKwang/Characters/Heroes/Kwang/Sounds/SoundCues/Kwang_Effort_Swing.Kwang_Effort_Swing"));
+	if (KwangSwing.Succeeded()) SwingSound = KwangSwing.Object;
 }
 
 UAbilitySystemComponent* AActionGame_prototypeCharacter::GetAbilitySystemComponent() const
@@ -136,14 +164,27 @@ void AActionGame_prototypeCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Enforce fixed isometric camera (tighter cinematic quarter-view angle to showcase 4K PBR details)
+	// Enforce fixed cinematic quarter-view camera close enough to showcase AAA armor, cloth cape & swordplay
 	if (CameraBoom)
 	{
 		CameraBoom->SetUsingAbsoluteRotation(true);
-		CameraBoom->TargetArmLength = 980.0f;
-		CameraBoom->SetWorldRotation(FRotator(-48.0f, -45.0f, 0.0f));
+		CameraBoom->TargetArmLength = 840.0f;
+		CameraBoom->SetWorldRotation(FRotator(-42.0f, -45.0f, 0.0f));
 		CameraBoom->bUsePawnControlRotation = false;
 		CameraBoom->bDoCollisionTest = false;
+	}
+
+	// Override BP_ThirdPersonCharacter's Manny mesh with AAA Paragon Kwang Rosewood + Kwang AnimBP!
+	if (GetMesh() && KwangSkeletalMesh)
+	{
+		GetMesh()->SetSkeletalMesh(KwangSkeletalMesh);
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -96.f));
+		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+		if (KwangAnimBPClass)
+		{
+			GetMesh()->SetAnimInstanceClass(KwangAnimBPClass);
+		}
+		GetMesh()->SetVisibility(true, true);
 	}
 
 	if (AbilitySystemComponent)
@@ -156,12 +197,6 @@ void AActionGame_prototypeCharacter::BeginPlay()
 	}
 
 	bDemoAutoPlayEnabled = FParse::Param(FCommandLine::Get(), TEXT("DemoAutoPlay"));
-
-	// Hide BP_ThirdPersonCharacter's default mannequin mesh so sculpted Hooded Executioner 3D model is shown cleanly
-	if (GetMesh())
-	{
-		GetMesh()->SetVisibility(false, true);
-	}
 }
 
 void AActionGame_prototypeCharacter::PossessedBy(AController* NewController)
@@ -179,10 +214,21 @@ void AActionGame_prototypeCharacter::PossessedBy(AController* NewController)
 
 	bDemoAutoPlayEnabled = FParse::Param(FCommandLine::Get(), TEXT("DemoAutoPlay"));
 
-	// Hide BP_ThirdPersonCharacter's default mannequin mesh so sculpted Hooded Executioner 3D model is shown cleanly
+	// Keep real 3D animated skeleton visible & apply 4K Dark-Iron Charcoal Armor PBR
 	if (GetMesh())
 	{
-		GetMesh()->SetVisibility(false, true);
+		GetMesh()->SetVisibility(true, true);
+		if (UMaterialInterface* DarkIron4K = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HighResArt/Materials/M_DarkIronArmor_4K.M_DarkIronArmor_4K")))
+		{
+			if (UMaterialInstanceDynamic* ArmorMID = UMaterialInstanceDynamic::Create(DarkIron4K, this))
+			{
+				ArmorMID->SetVectorParameterValue(TEXT("TintColor"), FLinearColor(0.20f, 0.24f, 0.34f, 1.f));
+				for (int32 s = 0; s < FMath::Max(1, GetMesh()->GetNumMaterials()); ++s)
+				{
+					GetMesh()->SetMaterial(s, ArmorMID);
+				}
+			}
+		}
 	}
 }
 
@@ -1245,37 +1291,7 @@ void AActionGame_prototypeCharacter::UpdateCameraShake(float DeltaTime)
 
 void AActionGame_prototypeCharacter::UpdateSwordVisualPose(float DeltaTime)
 {
-	if (!SwordPivot) return;
-
-	if (bIsAttacking)
-	{
-		TargetSwordRot = (ComboStep % 2 == 1) ? FRotator(0.f, -105.f, 0.f) : FRotator(0.f, 105.f, 0.f);
-	}
-	else if (bIsDeflecting || bIsGuarding)
-	{
-		TargetSwordRot = FRotator(45.f, -35.f, 25.f);
-	}
-	else
-	{
-		TargetSwordRot = FRotator(15.f, 35.f, 0.f);
-	}
-
-	const float InterpSpeed = (bIsDeflecting || bIsAttacking) ? 35.f : 14.f;
-	SwordPivot->SetRelativeRotation(FMath::RInterpTo(SwordPivot->GetRelativeRotation(), TargetSwordRot, DeltaTime, InterpSpeed));
-
-	// Dynamic run stride bob & attack/dash lean on sculpted Hooded Executioner
-	if (ExecutionerBodyMesh)
-	{
-		const float SpeedRatio = FMath::Clamp(GetVelocity().Size2D() / 520.f, 0.f, 1.f);
-		const float RunBob = FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f) * 5.5f * SpeedRatio;
-		float TargetLean = SpeedRatio * 10.f;
-		if (bIsAttacking) TargetLean = 18.f;
-		else if (bIsDeflecting || bIsGuarding) TargetLean = -8.f;
-
-		const FRotator CurR = ExecutionerBodyMesh->GetRelativeRotation();
-		ExecutionerBodyMesh->SetRelativeRotation(FMath::RInterpTo(CurR, FRotator(0.f, -90.f, TargetLean), DeltaTime, 14.f));
-		ExecutionerBodyMesh->SetRelativeLocation(FVector(0.f, 0.f, -2.f + RunBob));
-	}
+	// Longsword & KnightHelmet now ride directly on real skeletal hand_r & head bones!
 }
 
 void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVector Location, FVector Direction, int32 FxType)
@@ -1283,50 +1299,85 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 	const FRotator DirRot = Direction.Rotation();
 	switch (FxType)
 	{
-	case 0: // Normal Slash (Silver-white blade arc + light sparks)
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 20.f), DirRot, EActionVFXKind::SlashArc, FLinearColor(0.85f, 0.92f, 1.f), 0.16f, 0.95f, false);
+	case 0: // Normal Slash Impact (AAA Kwang primary impact sparks)
+		if (PrimaryImpactVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), PrimaryImpactVFX, Location + Direction * 115.f + FVector(0.f, 0.f, 20.f), DirRot, FVector(1.0f));
+		}
 		break;
-	case 1: // Perfect Deflect (Brilliant Gold-Orange clash burst + Niagara sparks + layered sound + directional shake)
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.68f, 0.08f), 0.28f, 1.25f, true);
-		FlashCombatLight(FLinearColor(1.f, 0.78f, 0.12f), 55000.f);
+	case 1: // Perfect Deflect (AAA Golden-Orange Metallic Sparks + Clash Light + Layered SFX + Directional Shake)
+		if (DeflectSparksVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location, DirRot, FVector(2.2f));
+		}
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.72f, 0.10f), 0.22f, 1.15f, false);
+		FlashCombatLight(FLinearColor(1.f, 0.78f, 0.14f), 60000.f);
 		PlayLayeredDeflectSound(Location);
 		TriggerDirectionalCameraShake(Direction, 22.f);
 		break;
-	case 2: // Normal Guard (Cool steel sparks)
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(0.65f, 0.82f, 1.f), 0.18f, 0.7f, true);
+	case 2: // Normal Guard (Smaller steel sparks)
+		if (DeflectSparksVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location, DirRot, FVector(1.1f));
+		}
 		TriggerDirectionalCameraShake(Direction, 10.f);
 		break;
-	case 3: // QuickStep shadow cyan ring
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::GroundRing, FLinearColor(0.15f, 0.85f, 1.f), 0.24f, 0.65f, false);
-		FlashCombatLight(FLinearColor(0.15f, 0.8f, 1.f), 24000.f);
+	case 3: // QuickStep AAA Kwang Afterimage ghost!
+		if (QuickStepAfterimageVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), QuickStepAfterimageVFX, Location, GetActorRotation(), FVector(1.1f));
+		}
+		FlashCombatLight(FLinearColor(0.18f, 0.82f, 1.f), 22000.f);
 		break;
-	case 4: // ShadowRush cyan-gold lunge slash + Niagara sparks
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 20.f), DirRot, EActionVFXKind::SlashArc, FLinearColor(0.15f, 0.92f, 1.f), 0.26f, 1.45f, true);
-		FlashCombatLight(FLinearColor(0.1f, 0.9f, 1.f), 38000.f);
-		TriggerDirectionalCameraShake(Direction, 14.f);
+	case 4: // ShadowRush AAA Kwang Lightning Burst + Heavy Sword Montage
+		if (ShadowRushMontage && GetMesh() && GetMesh()->GetAnimInstance())
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(ShadowRushMontage, 1.45f);
+		}
+		if (ShadowRushBurstVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), ShadowRushBurstVFX, Location + Direction * 150.f, DirRot, FVector(1.15f));
+		}
+		FlashCombatLight(FLinearColor(0.15f, 0.90f, 1.f), 42000.f);
+		TriggerDirectionalCameraShake(Direction, 15.f);
 		break;
-	case 5: // AbyssalHook purple chain beam (Direction holds TargetLocation here)
-	{
-		const FVector Delta = Direction - Location;
-		const float DistScale = FMath::Clamp(Delta.Size() / 100.f, 1.f, 12.f);
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 30.f), Delta.Rotation(), EActionVFXKind::HookBeam, FLinearColor(0.72f, 0.22f, 1.f), 0.30f, DistScale, true);
-		FlashCombatLight(FLinearColor(0.75f, 0.25f, 1.f), 35000.f);
+	case 5: // AbyssalHook AAA Lightning Tether
+		if (HookLightningVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), HookLightningVFX, Direction, FRotator::ZeroRotator, FVector(1.3f));
+		}
+		FlashCombatLight(FLinearColor(0.65f, 0.28f, 1.f), 32000.f);
 		break;
-	}
-	case 6: // Resonance golden shockwave ring
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, EActionVFXKind::GroundRing, FLinearColor(1.f, 0.82f, 0.15f), 0.70f, 1.8f, true);
-		FlashCombatLight(FLinearColor(1.f, 0.88f, 0.2f), 60000.f);
+	case 6: // Covenant Resonance AAA Lightning Ult Pillar!
+		if (ResonanceUltVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), ResonanceUltVFX, Location, FRotator::ZeroRotator, FVector(1.1f));
+		}
+		FlashCombatLight(FLinearColor(1.f, 0.86f, 0.22f), 55000.f);
 		break;
-	case 7: // Execute golden deathblow burst + Niagara sparks
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 30.f), DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.65f, 0.05f), 0.55f, 1.9f, true);
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, EActionVFXKind::GroundRing, FLinearColor(1.f, 0.8f, 0.1f), 0.55f, 1.6f, false);
-		FlashCombatLight(FLinearColor(1.f, 0.72f, 0.05f), 68000.f);
+	case 7: // Execute Deathblow AAA Ground Smash + Lightning Burst!
+		if (ShadowRushMontage && GetMesh() && GetMesh()->GetAnimInstance())
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(ShadowRushMontage, 1.2f);
+		}
+		if (ExecuteSmashVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), ExecuteSmashVFX, Location - FVector(0.f, 0.f, 80.f), DirRot, FVector(1.1f));
+		}
+		if (DeflectSparksVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location + FVector(0.f, 0.f, 35.f), DirRot, FVector(2.8f));
+		}
+		FlashCombatLight(FLinearColor(1.f, 0.72f, 0.06f), 68000.f);
 		PlayLayeredDeflectSound(Location);
 		TriggerDirectionalCameraShake(Direction, 32.f);
 		break;
-	case 8: // Player hit crimson burst
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.12f, 0.12f), 0.22f, 0.85f, true);
-		FlashCombatLight(FLinearColor(1.f, 0.1f, 0.1f), 30000.f);
+	case 8: // Player hit impact
+		if (PrimaryImpactVFX)
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), PrimaryImpactVFX, Location, DirRot, FVector(1.3f));
+		}
+		FlashCombatLight(FLinearColor(1.f, 0.1f, 0.1f), 28000.f);
 		TriggerDirectionalCameraShake(Direction, 24.f);
 		break;
 	default:

@@ -14,6 +14,9 @@ class UStaticMeshComponent;
 class UPointLightComponent;
 class USoundBase;
 class UAnimMontage;
+class UParticleSystem;
+class USkeletalMesh;
+class UAnimInstance;
 class UActionAbilitySystemComponent;
 class UActionAttributeSet;
 class AActionBossCharacter;
@@ -88,18 +91,39 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UActionAttributeSet> AttributeSet;
 
-	// --- Real Sculpted CC0 Executioner Body + Medieval Longsword ---
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<UStaticMeshComponent> ExecutionerBodyMesh;
+	// --- AAA Paragon Kwang Mesh, AnimBP & VFX ---
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> KwangSkeletalMesh;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<USceneComponent> SwordPivot;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<UStaticMeshComponent> LongswordMesh;
+	UPROPERTY()
+	TSubclassOf<UAnimInstance> KwangAnimBPClass;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UPointLightComponent> CombatFlashLight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> DeflectSparksVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> PrimaryImpactVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> QuickStepAfterimageVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> ShadowRushBurstVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> HookLightningVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> ResonanceUltVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> ExecuteSmashVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> ShadowRushMontage;
 
 	// --- Optional Blueprint Montage & Sound Layering Slots ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")

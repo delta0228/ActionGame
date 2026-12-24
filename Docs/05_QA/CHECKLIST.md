@@ -14,8 +14,8 @@
 - [x] 7. 패링 성공 연출 추가 (금색 스파크 + 0.06초 로컬 히트스톱 + 방향성 카메라 쉐이크 + 사운드 레이어링 슬롯/피치 변주)
 
 ## 3단계: 대검기사 보스 (및 MVP 확장 준비)
-- [x] 8. 대검기사 임시 캐릭터(`AActionBossCharacter`, 마네킹 1.45x 확대 + 대검 비주얼) 및 체간(Posture) 게이지 HUD(`AActionHUD`) 배치
-- [x] 9. 대검기사 패턴 3종 제작 (느린 내려찍기, 빠른 2연타, 가드 불가 붉은 찌르기 + 색상 코딩 경고)
+- [x] 8. 대검기사 보스(`AActionBossCharacter`, **Paragon: Greystone Dragonlord** AAA 스켈레탈 메쉬·AnimBP·사망/그로기 모션) 및 집행자(**Paragon: Kwang Rosewood**) + 다크 판타지 HUD(`AActionHUD`) 배치
+- [x] 9. 대검기사 패턴 3종 제작 (느린 내려찍기, 빠른 2연타, 가드 불가 붉은 찌르기 + 실제 Paragon VFX/사운드)
 - [x] 10. 체간 100% 시 F키 인살(처형) 판정 및 서버 1인 잠금(Lock) 구현 (`UGA_Execute`)
 
 ## 4단계: 멀티플레이 검증 (에디터 PIE 실전 테스트)

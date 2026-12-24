@@ -11,7 +11,9 @@ class UActionAttributeSet;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UAnimMontage;
+class UAnimSequence;
 class USoundBase;
+class UParticleSystem;
 class AActionGame_prototypeCharacter;
 
 UENUM(BlueprintType)
@@ -65,13 +67,19 @@ public:
 	TObjectPtr<UAnimMontage> OverheadMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
-	TObjectPtr<UAnimMontage> DoubleSlashMontage;
+	TObjectPtr<UAnimMontage> DoubleSlashMontageA;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> DoubleSlashMontageB;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
 	TObjectPtr<UAnimMontage> RedThrustMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
-	TObjectPtr<UAnimMontage> StaggerMontage;
+	TObjectPtr<UAnimSequence> StaggerAnimSequence;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimSequence> DeathAnimSequence;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
 	TObjectPtr<USoundBase> RedWarningSound;
@@ -79,21 +87,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
 	TObjectPtr<USoundBase> SwingSound;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
+	TObjectPtr<USoundBase> DeathSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> GroundSmashVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> SlashSwipeVFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
+	TObjectPtr<UParticleSystem> SparksVFX;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UActionAbilitySystemComponent> AbilitySystemComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UActionAttributeSet> AttributeSet;
-
-	/** Real sculpted CC0 Black-Armored Knight body + Claymore Greatsword */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<UStaticMeshComponent> KnightBodyMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<USceneComponent> SwordPivot;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
-	TObjectPtr<UStaticMeshComponent> ClaymoreMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UPointLightComponent> TelegraphLight;
@@ -150,6 +160,9 @@ public:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayPostureBrokenFX();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_PlayDeathState(bool bDeadNow);
 
 protected:
 	void UpdateBossAI(float DeltaTime);

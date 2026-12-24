@@ -6,6 +6,8 @@
 
 ![목표 아트 컨셉: 쿼터뷰 완벽 패링](Docs/03_Art_Anim/concept_quarterview_deflect.jpg)
 
+![실제 UE 5.9 실기 플레이: Paragon Greystone vs Kwang](Docs/03_Art_Anim/live_aaa_paragon_preview.png)
+
 ---
 
 ## 1. 어떤 부서들이 어떻게 협업하나요?

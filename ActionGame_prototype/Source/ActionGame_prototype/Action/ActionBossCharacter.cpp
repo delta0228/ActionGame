@@ -11,6 +11,9 @@
 #include "Components/PointLightComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Particles/ParticleSystem.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
@@ -25,54 +28,72 @@ AActionBossCharacter::AActionBossCharacter()
 	bReplicates = true;
 	SetReplicateMovement(true);
 
-	// Towering Greatsword Knight boss silhouette
+	// Towering AAA Paragon Greystone Dragonlord Boss (full skeletal armor, sword, shield, flowing cloth cape!)
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 120.f);
-	SetActorScale3D(FVector(1.22f, 1.22f, 1.22f));
+	SetActorScale3D(FVector(1.32f, 1.32f, 1.32f));
 
 	GetCharacterMovement()->bOrientRotationToMovement = true;
-	GetCharacterMovement()->MaxWalkSpeed = 290.f;
-	GetCharacterMovement()->RotationRate = FRotator(0.f, 360.f, 0.f);
+	GetCharacterMovement()->MaxWalkSpeed = 300.f;
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 420.f, 0.f);
 
-	// Hide default mannequin so sculpted Black-Armored Knight 3D model takes center stage
-	GetMesh()->SetVisibility(false, true);
-
-	// Real sculpted CC0 Black-Armored Knight 3D Model (extent Z=95.4 -> center at Z=-24 rests cleanly on floor at -120)
-	KnightBodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KnightBodyMesh"));
-	KnightBodyMesh->SetupAttachment(RootComponent);
-	KnightBodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> KnightFinder(TEXT("/Game/HighResArt/CC0/Boss_BlackKnight/Boss_BlackKnight/StaticMeshes/Boss_BlackKnight.Boss_BlackKnight"));
-	if (KnightFinder.Succeeded())
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> GreystoneMesh(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Skins/Dragonlord/Meshes/Greystone_Dragonlord.Greystone_Dragonlord"));
+	if (GreystoneMesh.Succeeded())
 	{
-		KnightBodyMesh->SetStaticMesh(KnightFinder.Object);
+		GetMesh()->SetSkeletalMesh(GreystoneMesh.Object);
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -120.f));
+		GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	}
-	KnightBodyMesh->SetRelativeLocation(FVector(0.f, 0.f, -20.f));
-	KnightBodyMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-	KnightBodyMesh->SetRelativeScale3D(FVector(1.08f, 1.08f, 1.08f));
+	static ConstructorHelpers::FClassFinder<UAnimInstance> GreystoneAnimBP(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Greystone_AnimBlueprint"));
+	if (GreystoneAnimBP.Succeeded())
+	{
+		GetMesh()->SetAnimInstanceClass(GreystoneAnimBP.Class);
+	}
 
-	// Dynamic Telegraph Light (subtle crimson / gold rim highlight)
+	// AAA Paragon Greystone Combat Montages, Stun & Collapse Death
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryA(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA_Montage.Attack_PrimaryA_Montage"));
+	if (PrimaryA.Succeeded()) DoubleSlashMontageA = PrimaryA.Object;
+
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryB(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryB_Montage.Attack_PrimaryB_Montage"));
+	if (PrimaryB.Succeeded()) DoubleSlashMontageB = PrimaryB.Object;
+
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryC(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryC_Montage.Attack_PrimaryC_Montage"));
+	if (PrimaryC.Succeeded())
+	{
+		OverheadMontage = PrimaryC.Object;
+		RedThrustMontage = PrimaryC.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> StunSeq(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Stun_Idle.Stun_Idle"));
+	if (StunSeq.Succeeded()) StaggerAnimSequence = StunSeq.Object;
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DeathSeq(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Death.Death"));
+	if (DeathSeq.Succeeded()) DeathAnimSequence = DeathSeq.Object;
+
+	// AAA Paragon Greystone VFX & Audio
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> SmashFX(TEXT("/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/LeapAOE/FX/P_Greystone_LeapAOE_GroundSmash.P_Greystone_LeapAOE_GroundSmash"));
+	if (SmashFX.Succeeded()) GroundSmashVFX = SmashFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> SwipeFX(TEXT("/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/ClearAPath/FX/P_Greystone_ClearAPath_Swipe.P_Greystone_ClearAPath_Swipe"));
+	if (SwipeFX.Succeeded()) SlashSwipeVFX = SwipeFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<UParticleSystem> SparkFX(TEXT("/Game/ParagonGreystone/FX/Particles/Greystone/Abilities/Primary/FX/P_Greystone_Primary_Sparks.P_Greystone_Primary_Sparks"));
+	if (SparkFX.Succeeded()) SparksVFX = SparkFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> RedSfx(TEXT("/Game/HighResArt/Audio/SFX_RedWarning.SFX_RedWarning"));
+	if (RedSfx.Succeeded()) RedWarningSound = RedSfx.Object;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> SwingSfx(TEXT("/Game/ParagonGreystone/Audio/Cues/Greystone_Effort_Swing.Greystone_Effort_Swing"));
+	if (SwingSfx.Succeeded()) SwingSound = SwingSfx.Object;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathSfx(TEXT("/Game/ParagonGreystone/Audio/Cues/Greystone_Effort_Death.Greystone_Effort_Death"));
+	if (DeathSfx.Succeeded()) DeathSound = DeathSfx.Object;
+
+	// Dynamic Telegraph Light (crimson / gold rim highlight)
 	TelegraphLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("TelegraphLight"));
 	TelegraphLight->SetupAttachment(RootComponent);
-	TelegraphLight->SetRelativeLocation(FVector(35.f, 0.f, 75.f));
+	TelegraphLight->SetRelativeLocation(FVector(40.f, 0.f, 75.f));
 	TelegraphLight->SetIntensity(0.f);
-	TelegraphLight->SetAttenuationRadius(360.f);
-
-	// Real sculpted CC0 Claymore Greatsword attached to right hand/side pivot
-	SwordPivot = CreateDefaultSubobject<USceneComponent>(TEXT("SwordPivot"));
-	SwordPivot->SetupAttachment(RootComponent);
-	SwordPivot->SetRelativeLocation(FVector(20.f, 44.f, 8.f));
-
-	ClaymoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ClaymoreMesh"));
-	ClaymoreMesh->SetupAttachment(SwordPivot);
-	ClaymoreMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ClaymoreFinder(TEXT("/Game/HighResArt/CC0/Boss_Claymore/Boss_Claymore/StaticMeshes/Boss_Claymore.Boss_Claymore"));
-	if (ClaymoreFinder.Succeeded())
-	{
-		ClaymoreMesh->SetStaticMesh(ClaymoreFinder.Object);
-	}
-	// Claymore mesh is vertical (+Z, extent 95); tilt forward along +X
-	ClaymoreMesh->SetRelativeLocation(FVector(92.f, 0.f, 0.f));
-	ClaymoreMesh->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	ClaymoreMesh->SetRelativeScale3D(FVector(1.15f, 1.15f, 1.15f));
+	TelegraphLight->SetAttenuationRadius(380.f);
 
 	// GAS components (Minimal replication for AI boss)
 	AbilitySystemComponent = CreateDefaultSubobject<UActionAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -163,70 +184,7 @@ float AActionBossCharacter::GetMaxPosture() const
 
 void AActionBossCharacter::UpdateSwordVisualPose(float DeltaTime)
 {
-	if (!SwordPivot)
-	{
-		return;
-	}
-
-	if (CurrentPhase == EBossActionPhase::WindUp)
-	{
-		if (CurrentPattern == EBossAttackPattern::SlowOverhead)
-		{
-			TargetSwordPivotRot = FRotator(80.f, -20.f, 0.f); // Raised high overhead
-		}
-		else if (CurrentPattern == EBossAttackPattern::FastDoubleSlash)
-		{
-			TargetSwordPivotRot = FRotator(10.f, 95.f, 0.f); // Pulled wide right
-		}
-		else if (CurrentPattern == EBossAttackPattern::RedThrust)
-		{
-			TargetSwordPivotRot = FRotator(0.f, 0.f, 0.f); // Cocked straight forward
-		}
-	}
-	else if (CurrentPhase == EBossActionPhase::Active)
-	{
-		if (CurrentPattern == EBossAttackPattern::SlowOverhead)
-		{
-			TargetSwordPivotRot = FRotator(-35.f, 0.f, 0.f); // Slammed down
-		}
-		else if (CurrentPattern == EBossAttackPattern::FastDoubleSlash)
-		{
-			TargetSwordPivotRot = FRotator(0.f, -110.f, 0.f); // Swept across
-		}
-		else if (CurrentPattern == EBossAttackPattern::RedThrust)
-		{
-			TargetSwordPivotRot = FRotator(0.f, 0.f, 0.f);
-		}
-	}
-	else if (CurrentPhase == EBossActionPhase::PostureBroken || CurrentPhase == EBossActionPhase::BeingExecuted)
-	{
-		TargetSwordPivotRot = FRotator(-55.f, 30.f, 0.f); // Dropped guard / staggered
-	}
-	else
-	{
-		TargetSwordPivotRot = FRotator(20.f, 35.f, 0.f); // Combat ready stance
-	}
-
-	const float InterpSpeed = (CurrentPhase == EBossActionPhase::Active) ? 28.f : 8.f;
-	const FRotator NewRot = FMath::RInterpTo(SwordPivot->GetRelativeRotation(), TargetSwordPivotRot, DeltaTime, InterpSpeed);
-	SwordPivot->SetRelativeRotation(NewRot);
-
-	// Subtle procedural body combat lean/stagger/stride bob on sculpted Black-Armored Knight
-	if (KnightBodyMesh)
-	{
-		const float SpeedRatio = FMath::Clamp(GetVelocity().Size2D() / 280.f, 0.f, 1.f);
-		const float WalkBob = FMath::Sin(GetWorld()->GetTimeSeconds() * 9.f) * 5.f * SpeedRatio;
-		float TargetLean = 0.f;
-		if (CurrentPhase == EBossActionPhase::WindUp) TargetLean = -12.f;
-		else if (CurrentPhase == EBossActionPhase::Active) TargetLean = 18.f;
-		else if (CurrentPhase == EBossActionPhase::PostureBroken) TargetLean = 26.f;
-
-		const FRotator CurR = KnightBodyMesh->GetRelativeRotation();
-		KnightBodyMesh->SetRelativeRotation(FMath::RInterpTo(CurR, FRotator(0.f, -90.f, TargetLean), DeltaTime, 10.f));
-		KnightBodyMesh->SetRelativeLocation(FVector(0.f, 0.f, -20.f + WalkBob));
-	}
-
-	// Tasteful rim highlight light (no blinding white blowout!)
+	// Tasteful rim highlight light (weapon & helmet now follow real skeletal hand_r & head bones!)
 	if (TelegraphLight)
 	{
 		if (CurrentPhase == EBossActionPhase::PostureBroken)
@@ -608,7 +566,9 @@ void AActionBossCharacter::HandleDeath()
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 85.f));
+
+	// Play REAL 3D skeletal collapse death animation (NO more 85-degree sideways roll!)
+	Multicast_PlayDeathState(true);
 
 	// Respawn boss after 6 seconds in prototype arena so user can keep testing
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
@@ -620,10 +580,30 @@ void AActionBossCharacter::HandleDeath()
 			CurrentPhase = EBossActionPhase::Idle;
 			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-			SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 0.f));
+			Multicast_PlayDeathState(false);
 			NextAttackCooldown = 2.0f;
 		}
 	}, 6.0f, false);
+}
+
+void AActionBossCharacter::Multicast_PlayDeathState_Implementation(bool bDeadNow)
+{
+	if (!GetMesh()) return;
+	if (bDeadNow)
+	{
+		if (DeathAnimSequence)
+		{
+			GetMesh()->PlayAnimation(DeathAnimSequence, false);
+		}
+		if (DeathSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DeathSound, GetActorLocation());
+		}
+	}
+	else
+	{
+		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	}
 }
 
 void AActionBossCharacter::Server_SetPostureRecoveryPaused(float DurationSeconds)
@@ -645,13 +625,13 @@ void AActionBossCharacter::Multicast_TriggerLocalHitstop_Implementation(float Du
 
 void AActionBossCharacter::Multicast_PlayTelegraphFX_Implementation(EBossAttackPattern Pattern, FVector TargetDir)
 {
-	// Play real 3D combat montage with slow Anticipation play rate (ANIMATION_GUIDE PlayRate curve)
+	// Play real AAA Greystone combat montage with exaggerated slow Anticipation PlayRate!
 	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 	{
-		UAnimMontage* ChosenMontage = (Pattern == EBossAttackPattern::FastDoubleSlash) ? DoubleSlashMontage.Get() : OverheadMontage.Get();
+		UAnimMontage* ChosenMontage = (Pattern == EBossAttackPattern::FastDoubleSlash) ? DoubleSlashMontageA.Get() : OverheadMontage.Get();
 		if (ChosenMontage)
 		{
-			AnimInst->Montage_Play(ChosenMontage, 0.52f);
+			AnimInst->Montage_Play(ChosenMontage, Pattern == EBossAttackPattern::FastDoubleSlash ? 0.85f : 0.55f);
 		}
 	}
 
@@ -659,18 +639,11 @@ void AActionBossCharacter::Multicast_PlayTelegraphFX_Implementation(EBossAttackP
 	const FRotator AimRot = TargetDir.Rotation();
 	if (Pattern == EBossAttackPattern::RedThrust)
 	{
-		// Intense Crimson Red ground corridor + glowing warning orb (zero debug wireframes!)
 		AActionVFXActor::SpawnCombatVFX(GetWorld(), Loc, AimRot, EActionVFXKind::RedTelegraph, FLinearColor(1.f, 0.06f, 0.06f), 0.78f, 1.0f, false);
 		if (RedWarningSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, RedWarningSound, Loc, 1.0f, FMath::FRandRange(0.95f, 1.05f));
 		}
-	}
-	else
-	{
-		// Deflectable normal attack: gleaming Gold / Silver glint
-		const FLinearColor ArcColor = (Pattern == EBossAttackPattern::SlowOverhead) ? FLinearColor(1.f, 0.78f, 0.22f) : FLinearColor(0.85f, 0.92f, 1.f);
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Loc + FVector(0.f, 0.f, 70.f), AimRot, EActionVFXKind::DeflectClash, ArcColor, 0.35f, 0.55f, false);
 	}
 }
 
@@ -679,15 +652,25 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 	// Snap montage play rate fast during Active strike (ANIMATION_GUIDE PlayRate curve)
 	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 	{
-		if (UAnimMontage* ActiveM = AnimInst->GetCurrentActiveMontage())
+		if (Pattern == EBossAttackPattern::FastDoubleSlash && DoubleSlashMontageB)
+		{
+			AnimInst->Montage_Play(DoubleSlashMontageB, 1.45f);
+		}
+		else if (UAnimMontage* ActiveM = AnimInst->GetCurrentActiveMontage())
 		{
 			AnimInst->Montage_SetPlayRate(ActiveM, 1.65f);
 		}
 	}
 
 	const bool bIsRed = (Pattern == EBossAttackPattern::RedThrust);
-	const FLinearColor Color = bIsRed ? FLinearColor(1.f, 0.08f, 0.08f) : FLinearColor(1.f, 0.85f, 0.45f);
-	AActionVFXActor::SpawnCombatVFX(GetWorld(), StrikeOrigin + FVector(0.f, 0.f, 20.f), StrikeDir.Rotation(), EActionVFXKind::SlashArc, Color, 0.22f, bIsRed ? 1.5f : 1.25f, true);
+	if (Pattern == EBossAttackPattern::SlowOverhead && GroundSmashVFX)
+	{
+		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), GroundSmashVFX, StrikeOrigin + StrikeDir * 145.f - FVector(0.f, 0.f, 95.f), StrikeDir.Rotation(), FVector(0.85f));
+	}
+	else if (SlashSwipeVFX)
+	{
+		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), SlashSwipeVFX, StrikeOrigin + StrikeDir * 90.f, StrikeDir.Rotation(), FVector(bIsRed ? 1.25f : 0.95f));
+	}
 
 	if (SwingSound)
 	{
@@ -697,5 +680,20 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 
 void AActionBossCharacter::Multicast_PlayPostureBrokenFX_Implementation()
 {
-	AActionVFXActor::SpawnCombatVFX(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, EActionVFXKind::GroundRing, FLinearColor(1.f, 0.76f, 0.08f), 0.75f, 1.4f, true);
+	if (SparksVFX)
+	{
+		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), SparksVFX, GetActorLocation() + FVector(0.f, 0.f, 35.f), FRotator::ZeroRotator, FVector(2.2f));
+	}
+	if (GetMesh() && StaggerAnimSequence)
+	{
+		GetMesh()->PlayAnimation(StaggerAnimSequence, true);
+		FTimerHandle RestoreHandle;
+		GetWorldTimerManager().SetTimer(RestoreHandle, [this]()
+		{
+			if (GetMesh() && CurrentPhase != EBossActionPhase::PostureBroken && CurrentPhase != EBossActionPhase::Dead)
+			{
+				GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			}
+		}, 5.1f, false);
+	}
 }

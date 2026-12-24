@@ -23,7 +23,8 @@ public class ActionGame_prototype : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
-			"Niagara"
+			"Niagara",
+			"CascadeRuntime"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
