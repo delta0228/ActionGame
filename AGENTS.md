@@ -1,7 +1,8 @@
 # AGENTS.md (Antigravity 총괄 디렉터 지침)
 
 ## 1. 프로젝트 개요 및 부서별 기준 문서
-- **마스터 요약:** `GAME_SPEC.md`
+- **마스터 요약:** [GAME_SPEC.md](GAME_SPEC.md)
+- **마일스톤 로드맵:** [ROADMAP.md](ROADMAP.md) (개발 순서, 3대 핵심 원칙, M1~M4 통과 기준 Gate)
 - **[기획팀] `Docs/01_Design/`:** `COMBAT_AND_BOSS.md` (코어 루프, 스킬 4종, 대검기사 패턴, 확장 로드맵)
 - **[개발/네트워크팀] `Docs/02_Tech/`:** `GAS_AND_NETWORK.md` (GAS 구조, 서버 권한, 클라이언트 예측, 히트스톱/캔슬 규칙)
 - **[아트/애니팀] `Docs/03_Art_Anim/`:** `ANIMATION_GUIDE.md` (MVP 애니메이션 19종, 선딜/타격 커브, 색상 코딩)

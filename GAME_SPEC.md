@@ -8,6 +8,7 @@
 - **개발 규모:** 1인 개발 (리슨 서버 기반 2~4인 협동, MVP는 2인 기준)
 
 ## 2. 부서별 상세 문서
+- **[로드맵]** [ROADMAP.md](ROADMAP.md) — 3대 핵심 개발 원칙(Greybox First · 단계적 물리 적용 · AI 협업 모드) 및 M1~M4 마일스톤 Gate
 - **[기획팀]** [COMBAT_AND_BOSS.md](Docs/01_Design/COMBAT_AND_BOSS.md) — 코어 루프, 조작/리소스, 코어 스킬 4종, 대검기사 보스 패턴, 콘텐츠 확장 로드맵
 - **[개발/네트워크팀]** [GAS_AND_NETWORK.md](Docs/02_Tech/GAS_AND_NETWORK.md) — GAS 구조, 서버 권한, 클라이언트 예측, 히트스톱·캔슬·네이밍 규칙
 - **[아트/애니팀]** [ANIMATION_GUIDE.md](Docs/03_Art_Anim/ANIMATION_GUIDE.md) — MVP 필수 애니메이션 19종, 선딜/타격 커브, 색상 코딩
