@@ -6,6 +6,7 @@
 
 class UInputMappingContext;
 class UUserWidget;
+class UActionCombatWidget;
 
 /**
  * Isometric Action PlayerController:
@@ -33,6 +34,13 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
+
+	/** Phase 2 UMG Combat HUD Widget (Blueprintable base for WBP_CombatHUD) */
+	UPROPERTY(EditAnywhere, Category="UI")
+	TSubclassOf<UActionCombatWidget> CombatWidgetClass;
+
+	UPROPERTY()
+	TObjectPtr<UActionCombatWidget> CombatWidgetInstance;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Input|Touch Controls")
 	bool bForceTouchControls = false;

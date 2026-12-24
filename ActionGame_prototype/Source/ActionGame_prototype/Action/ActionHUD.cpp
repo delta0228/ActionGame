@@ -29,6 +29,10 @@ void AActionHUD::DrawHUD()
 {
 	Super::DrawHUD();
 
+	// Phase 2: UActionCombatWidget (UMG) now renders the primary dark-fantasy HUD;
+	// keep AHUD clean so we don't draw duplicate bars on top of the UMG widget.
+	return;
+
 	if (!Canvas || !GEngine)
 	{
 		return;

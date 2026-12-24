@@ -9,6 +9,7 @@
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -101,18 +102,25 @@ UStaticMeshComponent* AActionArenaEnvironment::AddArenaMesh(const FName& Name, U
 
 	if (Material)
 	{
+		const int32 NumMats = FMath::Max(1, Comp->GetNumMaterials());
 		if (OptionalTint)
 		{
 			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this))
 			{
 				MID->SetVectorParameterValue(TEXT("TintColor"), *OptionalTint);
 				MID->SetVectorParameterValue(TEXT("EmissiveColor"), *OptionalTint);
-				Comp->SetMaterial(0, MID);
+				for (int32 m = 0; m < NumMats; ++m)
+				{
+					Comp->SetMaterial(m, MID);
+				}
 			}
 		}
 		else
 		{
-			Comp->SetMaterial(0, Material);
+			for (int32 m = 0; m < NumMats; ++m)
+			{
+				Comp->SetMaterial(m, Material);
+			}
 		}
 	}
 	return Comp;
@@ -180,7 +188,11 @@ void AActionArenaEnvironment::BeginPlay()
 	UStaticMesh* AbbeyMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HighResArt/CC0/Arena_RuinedAbbey/Arena_RuinedAbbey/StaticMeshes/Arena_RuinedAbbey.Arena_RuinedAbbey"));
 	UStaticMesh* WallTorchMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HighResArt/CC0/Arena_WallTorch/Arena_WallTorch/StaticMeshes/Arena_WallTorch.Arena_WallTorch"));
 
-	// 2. 6 Sculpted Gothic Stone Archways framing the combat ring (replaces plain cylinder columns!)
+	// Phase 2 Visual Tone Unification: override bright ivory CC0 archway/abbey clay with 4K Dark Gothic Stone PBR!
+	const FLinearColor DarkGothicStoneTint(0.18f, 0.20f, 0.26f, 1.f);
+	const FLinearColor DarkAbbeyTint(0.14f, 0.16f, 0.22f, 1.f);
+
+	// 2. 6 Sculpted Gothic Stone Archways framing the combat ring (dark weathered 4K stone!)
 	const int32 NumArches = 6;
 	const float ArchRadius = 860.f;
 	for (int32 i = 0; i < NumArches; ++i)
@@ -192,11 +204,10 @@ void AActionArenaEnvironment::BeginPlay()
 
 		if (ArchwayMesh)
 		{
-			// Archway extent Z=85.8 -> at scale 2.8, center Z=240 sits firmly on floor
-			AddArenaMesh(*FString::Printf(TEXT("GothicArch_%d"), i), ArchwayMesh, Pos + FVector(0.f, 0.f, 235.f), FVector(2.8f, 2.8f, 2.8f), FaceCenterRot + FRotator(0.f, 90.f, 0.f), nullptr, nullptr, true);
+			AddArenaMesh(*FString::Printf(TEXT("GothicArch_%d"), i), ArchwayMesh, Pos + FVector(0.f, 0.f, 235.f), FVector(2.8f, 2.8f, 2.8f), FaceCenterRot + FRotator(0.f, 90.f, 0.f), MatGothicPillar4K, &DarkGothicStoneTint, true);
 		}
 
-		// Subtle warm medieval stone brazier with RESTRAINED ember light (no yellow floor wash!)
+		// Subtle warm medieval stone brazier with RESTRAINED ember light
 		const FVector BrazierPos = Pos + InwardDir * 155.f;
 		if (MeshStoneBrazier)
 		{
@@ -204,7 +215,7 @@ void AActionArenaEnvironment::BeginPlay()
 		}
 		if (WallTorchMesh)
 		{
-			AddArenaMesh(*FString::Printf(TEXT("WallTorch_%d"), i), WallTorchMesh, Pos + InwardDir * 85.f + FVector(0.f, 0.f, 195.f), FVector(0.65f, 0.65f, 0.65f), FaceCenterRot, nullptr, nullptr, false);
+			AddArenaMesh(*FString::Printf(TEXT("WallTorch_%d"), i), WallTorchMesh, Pos + InwardDir * 85.f + FVector(0.f, 0.f, 195.f), FVector(0.65f, 0.65f, 0.65f), FaceCenterRot, MatGothicPillar4K, &DarkAbbeyTint, false);
 		}
 
 		UPointLightComponent* Torch = NewObject<UPointLightComponent>(this, *FString::Printf(TEXT("TorchLight_%d"), i));
@@ -229,11 +240,17 @@ void AActionArenaEnvironment::BeginPlay()
 		}
 	}
 
-	// 3. 2 Massive Ruined Gothic Abbey backdrops framing the upper cathedral horizon
+	// 3. 2 Massive Ruined Gothic Abbey backdrops unified to dark gothic 4K stone
 	if (AbbeyMesh)
 	{
-		AddArenaMesh(TEXT("RuinedAbbey_North"), AbbeyMesh, FVector(1080.f, -620.f, 360.f), FVector(4.4f, 4.4f, 4.4f), FRotator(0.f, 135.f, 0.f), nullptr, nullptr, false);
-		AddArenaMesh(TEXT("RuinedAbbey_East"), AbbeyMesh, FVector(-620.f, 1080.f, 360.f), FVector(4.2f, 4.2f, 4.2f), FRotator(0.f, -45.f, 0.f), nullptr, nullptr, false);
+		AddArenaMesh(TEXT("RuinedAbbey_North"), AbbeyMesh, FVector(1080.f, -620.f, 360.f), FVector(4.4f, 4.4f, 4.4f), FRotator(0.f, 135.f, 0.f), MatGothicPillar4K, &DarkAbbeyTint, false);
+		AddArenaMesh(TEXT("RuinedAbbey_East"), AbbeyMesh, FVector(-620.f, 1080.f, 360.f), FVector(4.2f, 4.2f, 4.2f), FRotator(0.f, -45.f, 0.f), MatGothicPillar4K, &DarkAbbeyTint, false);
+	}
+
+	// Phase 2 Audio: Play subtle dark gothic cathedral wind & torch ambience
+	if (USoundBase* AmbSfx = LoadObject<USoundBase>(nullptr, TEXT("/Game/HighResArt/Audio/SFX_CathedralAmbience.SFX_CathedralAmbience")))
+	{
+		UGameplayStatics::SpawnSound2D(GetWorld(), AmbSfx, 0.35f, 1.0f, 0.f, nullptr, false, false);
 	}
 
 	// 4. 4 High-Poly Nanite Gothic Statues standing guard

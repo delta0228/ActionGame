@@ -126,11 +126,34 @@ void AActionBossCharacter::BeginPlay()
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	}
 
+	// Phase 0: Load Data-Driven Boss Config & Pattern Table (with safe fallback if not yet imported)
+	if (!BossConfigData)
+	{
+		BossConfigData = LoadObject<UActionCharacterConfigDataAsset>(nullptr, TEXT("/Game/Data/DA_Boss_GreatswordKnight.DA_Boss_GreatswordKnight"));
+	}
+	if (!BossPatternTable)
+	{
+		BossPatternTable = BossConfigData && BossConfigData->BossPatternDataTable
+			? BossConfigData->BossPatternDataTable.Get()
+			: LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_BossPatterns.DT_BossPatterns"));
+	}
+
+	if (BossConfigData)
+	{
+		DisplayName = BossConfigData->DisplayName;
+		bIsBoss = BossConfigData->bIsBoss;
+		GetCharacterMovement()->MaxWalkSpeed = BossConfigData->MoveSpeed;
+		PostureDecayRate = BossConfigData->PostureDecayRate;
+		PostureDecayDelay = BossConfigData->PostureDecayDelay;
+	}
+
 	if (HasAuthority() && AttributeSet)
 	{
-		AttributeSet->InitMaxHealth(600.f);
-		AttributeSet->InitHealth(600.f);
-		AttributeSet->InitMaxPosture(100.f);
+		const float InitHP = BossConfigData ? BossConfigData->MaxHealth : 600.f;
+		const float InitPosture = BossConfigData ? BossConfigData->MaxPosture : 100.f;
+		AttributeSet->InitMaxHealth(InitHP);
+		AttributeSet->InitHealth(InitHP);
+		AttributeSet->InitMaxPosture(InitPosture);
 		AttributeSet->InitPosture(0.f);
 		AttributeSet->InitMaxSoul(0.f);
 		AttributeSet->InitSoul(0.f);
@@ -148,15 +171,33 @@ void AActionBossCharacter::Tick(float DeltaTime)
 		return;
 	}
 
-	// Posture slow recovery after 3.5s out of combat (paused during player Resonance R)
+	// Posture slow recovery using Data-Driven delay & rate (paused during player Resonance R)
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (CurrentPhase != EBossActionPhase::PostureBroken &&
 		CurrentPhase != EBossActionPhase::BeingExecuted &&
-		Now > LastHitOrDeflectTime + 3.5f &&
+		Now > LastHitOrDeflectTime + PostureDecayDelay &&
 		Now > PostureRecoveryPausedUntil &&
 		AttributeSet && AttributeSet->GetPosture() > 0.f)
 	{
-		AttributeSet->SetPosture(FMath::Max(0.f, AttributeSet->GetPosture() - 8.f * DeltaTime));
+		AttributeSet->SetPosture(FMath::Max(0.f, AttributeSet->GetPosture() - PostureDecayRate * DeltaTime));
+	}
+
+	// Phase 1 Feel: Smoothly track player only during first TrackingLockRatio of WindUp, then lock facing!
+	if (CurrentPhase == EBossActionPhase::WindUp)
+	{
+		WindUpElapsed += DeltaTime;
+		if (WindUpElapsed < ActivePatternData.WindUpTime * ActivePatternData.TrackingLockRatio)
+		{
+			if (AActionGame_prototypeCharacter* Target = FindNearestLivingPlayer())
+			{
+				FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+				ToTarget.Z = 0.f;
+				if (!ToTarget.IsNearlyZero())
+				{
+					SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, ToTarget.Rotation().Yaw, 0.f), DeltaTime, 7.5f));
+				}
+			}
+		}
 	}
 
 	UpdateBossAI(DeltaTime);
@@ -284,6 +325,24 @@ void AActionBossCharacter::UpdateBossAI(float DeltaTime)
 	}
 }
 
+const FActionBossPatternRow* AActionBossCharacter::GetPatternRow(EBossAttackPattern Pattern) const
+{
+	if (!BossPatternTable) return nullptr;
+	FName RowName = NAME_None;
+	if (Pattern == EBossAttackPattern::SlowOverhead) RowName = TEXT("SlowOverhead");
+	else if (Pattern == EBossAttackPattern::FastDoubleSlash) RowName = TEXT("FastDoubleSlash");
+	else if (Pattern == EBossAttackPattern::RedThrust) RowName = TEXT("RedThrust");
+	return RowName != NAME_None ? BossPatternTable->FindRow<FActionBossPatternRow>(RowName, TEXT("BossPattern")) : nullptr;
+}
+
+void AActionBossCharacter::Notify_TriggerBossStrike(bool bIsSecondHit)
+{
+	if (!HasAuthority() || bStrikeFiredByNotify) return;
+	bStrikeFiredByNotify = true;
+	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
+	ExecutePatternStrike(bIsSecondHit);
+}
+
 void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 {
 	if (!HasAuthority() || IsDead())
@@ -293,6 +352,39 @@ void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 
 	CurrentPattern = Pattern;
 	CurrentPhase = EBossActionPhase::WindUp;
+	WindUpElapsed = 0.f;
+	bStrikeFiredByNotify = false;
+
+	// Pull exact timings, damage, range, and PlayRate from DT_BossPatterns (fallback defaults if absent)
+	if (const FActionBossPatternRow* Row = GetPatternRow(Pattern))
+	{
+		ActivePatternData = *Row;
+	}
+	else
+	{
+		ActivePatternData = FActionBossPatternRow();
+		if (Pattern == EBossAttackPattern::FastDoubleSlash)
+		{
+			ActivePatternData.WindUpTime = 0.48f;
+			ActivePatternData.SecondHitDelay = 0.38f;
+			ActivePatternData.HealthDamage = 18.f;
+			ActivePatternData.SecondHitHealthDamage = 22.f;
+			ActivePatternData.PostureDamageOnGuard = 18.f;
+			ActivePatternData.DeflectBossPostureDamage = 24.f;
+			ActivePatternData.WindUpPlayRate = 0.82f;
+		}
+		else if (Pattern == EBossAttackPattern::RedThrust)
+		{
+			ActivePatternData.WindUpTime = 0.80f;
+			ActivePatternData.HealthDamage = 42.f;
+			ActivePatternData.PostureDamageOnGuard = 36.f;
+			ActivePatternData.DeflectBossPostureDamage = 0.f;
+			ActivePatternData.StrikeRange = 440.f;
+			ActivePatternData.MinAimDot = 0.62f;
+			ActivePatternData.bUnblockable = true;
+			ActivePatternData.LungeSpeed = 960.f;
+		}
+	}
 
 	AActionGame_prototypeCharacter* Target = FindNearestLivingPlayer();
 	FVector Dir = GetActorForwardVector();
@@ -309,21 +401,13 @@ void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 
 	Multicast_PlayTelegraphFX(Pattern, Dir);
 
-	// Exaggerated wind-up (0.6~0.8s) per ANIMATION_GUIDE.md
-	float WindUpTime = 0.75f;
-	if (Pattern == EBossAttackPattern::FastDoubleSlash)
-	{
-		WindUpTime = 0.50f;
-	}
-	else if (Pattern == EBossAttackPattern::RedThrust)
-	{
-		WindUpTime = 0.78f;
-	}
-
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
 	{
-		ExecutePatternStrike(false);
-	}, WindUpTime, false);
+		if (!bStrikeFiredByNotify)
+		{
+			ExecutePatternStrike(false);
+		}
+	}, ActivePatternData.WindUpTime, false);
 }
 
 void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
@@ -337,35 +421,20 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 
 	const FVector Origin = GetActorLocation();
 	const FVector Forward = GetActorForwardVector();
-	const bool bIsRedThrust = (CurrentPattern == EBossAttackPattern::RedThrust);
+	const bool bIsRedThrust = ActivePatternData.bUnblockable || (CurrentPattern == EBossAttackPattern::RedThrust);
 
-	// Forward lunge on Red Thrust
-	if (bIsRedThrust)
+	if (ActivePatternData.LungeSpeed > 1.f)
 	{
-		LaunchCharacter(Forward * 950.f + FVector(0.f, 0.f, 80.f), true, false);
+		LaunchCharacter(Forward * ActivePatternData.LungeSpeed + FVector(0.f, 0.f, 80.f), true, false);
 	}
 
 	Multicast_PlayStrikeFX(CurrentPattern, Origin, Forward);
 
-	// Evaluate hits against all living players in strike arc
-	const float StrikeRange = bIsRedThrust ? 430.f : 310.f;
-	const float MinDot = bIsRedThrust ? 0.65f : 0.15f;
-	float HealthDmg = 28.f;
-	float PostureDmg = 24.f;
-	float DeflectPostureOnBoss = 28.f;
-
-	if (CurrentPattern == EBossAttackPattern::FastDoubleSlash)
-	{
-		HealthDmg = bIsSecondHit ? 22.f : 18.f;
-		PostureDmg = 18.f;
-		DeflectPostureOnBoss = 22.f;
-	}
-	else if (bIsRedThrust)
-	{
-		HealthDmg = 40.f;
-		PostureDmg = 35.f;
-		DeflectPostureOnBoss = 0.f;
-	}
+	const float StrikeRange = ActivePatternData.StrikeRange;
+	const float MinDot = ActivePatternData.MinAimDot;
+	const float HealthDmg = (bIsSecondHit && ActivePatternData.SecondHitHealthDamage > 0.f) ? ActivePatternData.SecondHitHealthDamage : ActivePatternData.HealthDamage;
+	const float PostureDmg = ActivePatternData.PostureDamageOnGuard;
+	const float DeflectPostureOnBoss = ActivePatternData.DeflectBossPostureDamage;
 
 	TArray<AActor*> Players;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionGame_prototypeCharacter::StaticClass(), Players);
@@ -385,23 +454,21 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 			const bool bWasDeflected = Player->Server_ReceiveEnemyAttack(this, HealthDmg, PostureDmg, bIsRedThrust);
 			if (bWasDeflected)
 			{
-				// Perfect Deflect deals heavy Posture damage to Boss + local hitstop
 				Server_ApplyCombatHit(Player, 0.f, DeflectPostureOnBoss, true);
 			}
 		}
 	}
 
-	// Schedule 2nd hit for Fast Double Slash ("탕-탕!" rhythm)
-	if (CurrentPattern == EBossAttackPattern::FastDoubleSlash && !bIsSecondHit)
+	if (ActivePatternData.SecondHitDelay > 0.05f && !bIsSecondHit)
 	{
+		bStrikeFiredByNotify = false;
 		GetWorldTimerManager().SetTimer(SecondHitTimerHandle, [this]()
 		{
 			ExecutePatternStrike(true);
-		}, 0.38f, false);
+		}, ActivePatternData.SecondHitDelay, false);
 		return;
 	}
 
-	// Transition to short Recovery then Idle
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
 	{
 		if (CurrentPhase == EBossActionPhase::Active)
@@ -413,11 +480,11 @@ void AActionBossCharacter::ExecutePatternStrike(bool bIsSecondHit)
 				{
 					CurrentPhase = EBossActionPhase::Idle;
 					CurrentPattern = EBossAttackPattern::None;
-					NextAttackCooldown = 1.35f;
+					NextAttackCooldown = ActivePatternData.NextCooldown;
 				}
-			}, 0.65f, false);
+			}, ActivePatternData.RecoveryTime, false);
 		}
-	}, 0.14f, false);
+	}, ActivePatternData.ActiveDuration, false);
 }
 
 void AActionBossCharacter::Server_ApplyCombatHit(AActor* Attacker, float HealthDamage, float PostureDamage, bool bIsDeflectCounter)

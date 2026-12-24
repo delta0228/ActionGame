@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
+#include "Action/ActionCombatData.h"
 #include "Logging/LogMacros.h"
 #include "ActionGame_prototypeCharacter.generated.h"
 
@@ -83,6 +84,20 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
+
+	// --- Phase 0: Data-Driven Character Config & Skill Table ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
+	TObjectPtr<UActionCharacterConfigDataAsset> CharacterConfigData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
+	TObjectPtr<UDataTable> SkillDataTable;
+
+	/** Helper to fetch a skill row by RowName from DT_PlayerSkills. */
+	const FActionSkillDataRow* GetSkillData(FName SkillRowName) const;
+
+	/** AnimNotifyState hook for exact active melee window synchronization (Phase 1). */
+	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
+	void Notify_SetAttackActiveWindow(bool bActive);
 
 	// --- GAS Components ---
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")

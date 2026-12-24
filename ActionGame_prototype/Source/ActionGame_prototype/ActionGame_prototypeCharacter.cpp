@@ -196,7 +196,42 @@ void AActionGame_prototypeCharacter::BeginPlay()
 		}
 	}
 
+	// Phase 0: Load Data-Driven Executioner Config & Skill DataTable
+	if (!CharacterConfigData)
+	{
+		CharacterConfigData = LoadObject<UActionCharacterConfigDataAsset>(nullptr, TEXT("/Game/Data/DA_Executioner.DA_Executioner"));
+	}
+	if (!SkillDataTable)
+	{
+		SkillDataTable = CharacterConfigData && CharacterConfigData->SkillDataTable
+			? CharacterConfigData->SkillDataTable.Get()
+			: LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_PlayerSkills.DT_PlayerSkills"));
+	}
+	if (CharacterConfigData)
+	{
+		GetCharacterMovement()->MaxWalkSpeed = CharacterConfigData->MoveSpeed;
+		if (HasAuthority() && AttributeSet)
+		{
+			AttributeSet->InitMaxHealth(CharacterConfigData->MaxHealth);
+			AttributeSet->InitHealth(CharacterConfigData->MaxHealth);
+			AttributeSet->InitMaxPosture(CharacterConfigData->MaxPosture);
+			AttributeSet->InitPosture(0.f);
+			AttributeSet->InitMaxSoul(CharacterConfigData->MaxSoul);
+			AttributeSet->InitSoul(CharacterConfigData->StartingSoul);
+		}
+	}
+
 	bDemoAutoPlayEnabled = FParse::Param(FCommandLine::Get(), TEXT("DemoAutoPlay"));
+}
+
+const FActionSkillDataRow* AActionGame_prototypeCharacter::GetSkillData(FName SkillRowName) const
+{
+	return SkillDataTable ? SkillDataTable->FindRow<FActionSkillDataRow>(SkillRowName, TEXT("PlayerSkill")) : nullptr;
+}
+
+void AActionGame_prototypeCharacter::Notify_SetAttackActiveWindow(bool bActive)
+{
+	bAttackActiveWindow = bActive;
 }
 
 void AActionGame_prototypeCharacter::PossessedBy(AController* NewController)
@@ -546,6 +581,11 @@ void AActionGame_prototypeCharacter::CancelActiveAttack()
 	bAttackActiveWindow = false;
 	GetWorldTimerManager().ClearTimer(AttackActiveTimerHandle);
 	GetWorldTimerManager().ClearTimer(AttackRecoveryTimerHandle);
+	// Crisp 0.04s blend-out on asymmetric cancel (per ANIMATION_GUIDE.md <= 0.05s)
+	if (GetMesh() && GetMesh()->GetAnimInstance())
+	{
+		GetMesh()->GetAnimInstance()->Montage_Stop(0.04f);
+	}
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->CancelAbilitiesByTag(ActionGameplayTags::Ability_Attack);
@@ -615,34 +655,39 @@ void AActionGame_prototypeCharacter::PerformBasicAttack()
 	ComboStep = (ComboStep % 3) + 1;
 	LastAttackTime = Now;
 
+	const FName RowName = (ComboStep == 1) ? TEXT("Combo_01") : (ComboStep == 2 ? TEXT("Combo_02") : TEXT("Combo_03"));
+	const FActionSkillDataRow* Row = GetSkillData(RowName);
+	const float ActiveWin = Row ? Row->ActiveWindow : 0.16f;
+	const float RecWin = Row ? Row->RecoveryWindow : 0.24f;
+	const float LaunchSpd = Row ? Row->LaunchSpeed : 220.f;
+	const float PlayRate = Row ? Row->MontagePlayRate : 1.40f;
+
 	SnapToCursorOrTarget();
 	const FVector AimDir = GetAimDirection();
 
 	bIsAttacking = true;
 	bAttackActiveWindow = true;
 
-	// Short active window (0.16s), then recovery window (0.24s) where next combo can chain
 	GetWorldTimerManager().SetTimer(AttackActiveTimerHandle, [this]()
 	{
 		bAttackActiveWindow = false;
-	}, 0.16f, false);
+	}, ActiveWin, false);
 
 	GetWorldTimerManager().SetTimer(AttackRecoveryTimerHandle, [this]()
 	{
 		bIsAttacking = false;
-	}, 0.40f, false);
+	}, ActiveWin + RecWin, false);
 
-	// Play 3D combo montage if assigned
+	// Play 3D combo montage using DataTable PlayRate
 	if (AttackComboMontages.Num() > 0 && GetMesh() && GetMesh()->GetAnimInstance())
 	{
 		if (UAnimMontage* Montage = AttackComboMontages[(ComboStep - 1) % AttackComboMontages.Num()])
 		{
-			GetMesh()->GetAnimInstance()->Montage_Play(Montage, 1.35f);
+			GetMesh()->GetAnimInstance()->Montage_Play(Montage, PlayRate);
 		}
 	}
 
-	// Forward step feel on swing
-	LaunchCharacter(AimDir * 220.f, false, false);
+	LaunchCharacter(AimDir * LaunchSpd, false, false);
 
 	if (SwingSound)
 	{
@@ -666,10 +711,13 @@ void AActionGame_prototypeCharacter::Server_PerformAttack_Implementation(FVector
 
 	Multicast_PlayCombatFX(GetActorLocation(), AimDir, 0);
 
-	// Sweep nearby bosses/enemies in front cone
-	const float Range = 240.f;
-	const float HealthDmg = (InComboStep == 3) ? 32.f : 20.f;
-	const float PostureDmg = (InComboStep == 3) ? 16.f : 10.f;
+	const FName RowName = (InComboStep == 1) ? TEXT("Combo_01") : (InComboStep == 2 ? TEXT("Combo_02") : TEXT("Combo_03"));
+	const FActionSkillDataRow* Row = GetSkillData(RowName);
+	const float Range = Row ? Row->Range : 245.f;
+	const float HealthDmg = Row ? Row->HealthDamage : ((InComboStep == 3) ? 34.f : 20.f);
+	const float PostureDmg = Row ? Row->PostureDamage : ((InComboStep == 3) ? 18.f : 10.f);
+	const float SoulGain = Row ? Row->SoulGainOnHit : 8.f;
+	const float HitstopDur = Row ? Row->HitstopDuration : 0.03f;
 
 	TArray<AActor*> Bosses;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionBossCharacter::StaticClass(), Bosses);
@@ -685,9 +733,9 @@ void AActionGame_prototypeCharacter::Server_PerformAttack_Implementation(FVector
 			Boss->Server_ApplyCombatHit(this, HealthDmg, PostureDmg, false);
 			if (AttributeSet)
 			{
-				AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + 8.f, 0.f, AttributeSet->GetMaxSoul()));
+				AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + SoulGain, 0.f, AttributeSet->GetMaxSoul()));
 			}
-			Multicast_TriggerLocalHitstop(0.03f, 0.05f);
+			Multicast_TriggerLocalHitstop(HitstopDur, 0.05f);
 		}
 	}
 }
@@ -698,11 +746,14 @@ void AActionGame_prototypeCharacter::PerformDeflectStart()
 
 	SnapToCursorOrTarget();
 
-	// Local prediction for instant responsiveness
 	bIsGuarding = true;
 	bIsDeflecting = true;
 
-	const float DeflectWindow = bIsResonanceActive ? 0.32f : 0.20f;
+	const FActionSkillDataRow* Row = GetSkillData(TEXT("Deflect"));
+	const float BaseWin = Row ? Row->SpecialDuration : 0.22f;
+	const float ResWin = Row ? Row->ResonanceBonusDuration : 0.34f;
+	const float DeflectWindow = bIsResonanceActive ? ResWin : BaseWin;
+
 	GetWorldTimerManager().SetTimer(DeflectWindowTimerHandle, [this]()
 	{
 		bIsDeflecting = false;
@@ -768,7 +819,12 @@ void AActionGame_prototypeCharacter::PerformQuickStep()
 		return;
 	}
 
-	QuickStepReadyTime = GetWorld()->GetTimeSeconds() + 0.30f; // 0.3s CD per GAME_SPEC
+	const FActionSkillDataRow* Row = GetSkillData(TEXT("QuickStep"));
+	const float Cd = Row ? Row->Cooldown : 0.30f;
+	const float DashSpd = Row ? Row->LaunchSpeed : 1280.f;
+	const float InvulnDur = Row ? Row->SpecialDuration : 0.22f;
+
+	QuickStepReadyTime = GetWorld()->GetTimeSeconds() + Cd;
 
 	FVector StepDir = LastMoveInputDir;
 	if (StepDir.IsNearlyZero())
@@ -779,11 +835,10 @@ void AActionGame_prototypeCharacter::PerformQuickStep()
 	StepDir.Normalize();
 
 	SetActorRotation(FRotator(0.f, StepDir.Rotation().Yaw, 0.f));
-	LaunchCharacter(StepDir * 1250.f + FVector(0.f, 0.f, 40.f), true, false);
+	LaunchCharacter(StepDir * DashSpd + FVector(0.f, 0.f, 40.f), true, false);
 
-	// Local predicted invulnerability feel
 	bIsInvulnerable = true;
-	GetWorldTimerManager().SetTimer(InvulnTimerHandle, [this]() { bIsInvulnerable = false; }, 0.20f, false);
+	GetWorldTimerManager().SetTimer(InvulnTimerHandle, [this]() { bIsInvulnerable = false; }, InvulnDur, false);
 
 	if (IsLocallyControlled())
 	{
@@ -824,16 +879,21 @@ void AActionGame_prototypeCharacter::PerformShadowRush()
 	{
 		return;
 	}
-	if (GetSoul() < 15.f)
+	const FActionSkillDataRow* Row = GetSkillData(TEXT("ShadowRush"));
+	const float Cost = Row ? Row->SoulCost : 15.f;
+	const float Cd = Row ? Row->Cooldown : 4.0f;
+	const float DashSpd = Row ? Row->LaunchSpeed : 1550.f;
+
+	if (GetSoul() < Cost)
 	{
-		ShowFeedback(TEXT("NOT ENOUGH SOUL (NEED 15)"), FLinearColor(0.5f, 0.7f, 1.f), 0.9f);
+		ShowFeedback(FString::Printf(TEXT("NOT ENOUGH SOUL (NEED %.0f)"), Cost), FLinearColor(0.5f, 0.7f, 1.f), 0.9f);
 		return;
 	}
 
-	ShadowRushReadyTime = GetWorld()->GetTimeSeconds() + 4.0f; // 4s CD
+	ShadowRushReadyTime = GetWorld()->GetTimeSeconds() + Cd;
 	SnapToCursorOrTarget();
 	const FVector AimDir = GetAimDirection();
-	LaunchCharacter(AimDir * 1500.f + FVector(0.f, 0.f, 40.f), true, false);
+	LaunchCharacter(AimDir * DashSpd + FVector(0.f, 0.f, 40.f), true, false);
 
 	if (IsLocallyControlled())
 	{
@@ -843,21 +903,29 @@ void AActionGame_prototypeCharacter::PerformShadowRush()
 
 void AActionGame_prototypeCharacter::Server_PerformShadowRush_Implementation(FVector AimDir)
 {
-	if (!AttributeSet || AttributeSet->GetSoul() < 15.f || bIsDowned || bIsExecuting) return;
+	const FActionSkillDataRow* Row = GetSkillData(TEXT("ShadowRush"));
+	const float Cost = Row ? Row->SoulCost : 15.f;
+	const float BaseHP = Row ? Row->HealthDamage : 48.f;
+	const float BasePosture = Row ? Row->PostureDamage : 28.f;
+	const float EmpMult = Row ? Row->EmpowerMultiplier : 1.65f;
+	const float Range = Row ? Row->Range : 470.f;
+	const float DashSpd = Row ? Row->LaunchSpeed : 1550.f;
 
-	AttributeSet->SetSoul(AttributeSet->GetSoul() - 15.f);
+	if (!AttributeSet || AttributeSet->GetSoul() < Cost || bIsDowned || bIsExecuting) return;
+
+	AttributeSet->SetSoul(AttributeSet->GetSoul() - Cost);
 	const bool bEmpowered = bPostDeflectEmpowered;
 	bPostDeflectEmpowered = false;
 
 	if (!AimDir.IsNearlyZero())
 	{
 		SetActorRotation(FRotator(0.f, AimDir.Rotation().Yaw, 0.f));
-		LaunchCharacter(AimDir * 1500.f + FVector(0.f, 0.f, 40.f), true, false);
+		LaunchCharacter(AimDir * DashSpd + FVector(0.f, 0.f, 40.f), true, false);
 	}
 
 	Multicast_PlayCombatFX(GetActorLocation(), AimDir, 4);
 
-	const float Mult = bEmpowered ? 1.6f : 1.0f;
+	const float Mult = bEmpowered ? EmpMult : 1.0f;
 	TArray<AActor*> Bosses;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionBossCharacter::StaticClass(), Bosses);
 	for (AActor* Actor : Bosses)
@@ -867,11 +935,11 @@ void AActionGame_prototypeCharacter::Server_PerformShadowRush_Implementation(FVe
 
 		FVector ToBoss = Boss->GetActorLocation() - GetActorLocation();
 		ToBoss.Z = 0.f;
-		if (ToBoss.Size() <= 460.f && FVector::DotProduct(AimDir, ToBoss.GetSafeNormal()) >= 0.35f)
+		if (ToBoss.Size() <= Range && FVector::DotProduct(AimDir, ToBoss.GetSafeNormal()) >= 0.35f)
 		{
-			Boss->Server_ApplyCombatHit(this, 45.f * Mult, 26.f * Mult, bEmpowered);
+			Boss->Server_ApplyCombatHit(this, BaseHP * Mult, BasePosture * Mult, bEmpowered);
 			Multicast_TriggerLocalHitstop(bEmpowered ? 0.06f : 0.04f, 0.05f);
-			Client_ShowFeedback(bEmpowered ? TEXT("EMPOWERED SHADOW RUSH! (1.6x)") : TEXT("SHADOW RUSH!"), FLinearColor(0.3f, 0.9f, 1.f));
+			Client_ShowFeedback(bEmpowered ? TEXT("EMPOWERED SHADOW RUSH! (1.65x)") : TEXT("SHADOW RUSH!"), FLinearColor(0.3f, 0.9f, 1.f));
 		}
 	}
 }

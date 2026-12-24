@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
+#include "Action/ActionCombatData.h"
 #include "ActionBossCharacter.generated.h"
 
 class UActionAbilitySystemComponent;
@@ -60,7 +61,18 @@ public:
 	bool bIsBoss = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
-	FText DisplayName = FText::FromString(TEXT("대검기사 (Greatsword Knight)"));
+	FText DisplayName = FText::FromString(TEXT("GREATSWORD KNIGHT"));
+
+	/** Phase 0 Data-Driven Boss Archetype & Attack Pattern Table */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
+	TObjectPtr<UActionCharacterConfigDataAsset> BossConfigData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
+	TObjectPtr<UDataTable> BossPatternTable;
+
+	/** AnimNotify hook for frame-exact strike synchronization (Phase 1). */
+	UFUNCTION(BlueprintCallable, Category = "Combat|AnimNotify")
+	void Notify_TriggerBossStrike(bool bIsSecondHit);
 
 	/** Optional Montage slots so Blueprint/Art team can drop in AM_ assets without touching C++. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
@@ -167,6 +179,7 @@ public:
 protected:
 	void UpdateBossAI(float DeltaTime);
 	void StartPattern(EBossAttackPattern Pattern);
+	const FActionBossPatternRow* GetPatternRow(EBossAttackPattern Pattern) const;
 	void ExecutePatternStrike(bool bIsSecondHit);
 	void EnterPostureBroken();
 	void FinishExecution();
@@ -178,6 +191,11 @@ protected:
 	FTimerHandle SecondHitTimerHandle;
 	FTimerHandle HitstopTimerHandle;
 
+	FActionBossPatternRow ActivePatternData;
+	bool bStrikeFiredByNotify = false;
+	float WindUpElapsed = 0.f;
+	float PostureDecayRate = 8.f;
+	float PostureDecayDelay = 3.5f;
 	float LastHitOrDeflectTime = 0.f;
 	float PostureRecoveryPausedUntil = 0.f;
 	float NextAttackCooldown = 1.8f;

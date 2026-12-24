@@ -1,4 +1,5 @@
 #include "ActionGame_prototypePlayerController.h"
+#include "Action/ActionCombatWidget.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
@@ -18,6 +19,17 @@ void AActionGame_prototypePlayerController::BeginPlay()
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		InputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(InputMode);
+
+		// Spawn Phase 2 UMG Combat HUD Widget (smooth ghost bars, shaking posture, skill cards)
+		UClass* WidgetCls = CombatWidgetClass ? CombatWidgetClass.Get() : UActionCombatWidget::StaticClass();
+		if (WidgetCls)
+		{
+			CombatWidgetInstance = CreateWidget<UActionCombatWidget>(this, WidgetCls);
+			if (CombatWidgetInstance)
+			{
+				CombatWidgetInstance->AddToViewport(10);
+			}
+		}
 
 		if (ShouldUseTouchControls() && MobileControlsWidgetClass)
 		{

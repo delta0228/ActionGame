@@ -33,7 +33,17 @@
 - **블루프린트 우선 원칙:** 복잡한 C++ 상속보다 블루프린트 노드 연결 순서와 멀티플레이 동기화(Replication) 주의점을 우선한다.
 - **GAS 최소 C++ 뼈대:** `AbilitySystemComponent(ASC)` 및 `AttributeSet`(`HP`, `Posture`, `Soul`) 초기화 등 블루프린트만으로 구성하기 어려운 핵심 뼈대는 최소한의 C++ 클래스로 구현한다.
 
-## 5. 프로토타입 구현 매핑 (`ActionGame_prototype/Source/ActionGame_prototype/`)
+## 5. 데이터 주도(Data-Driven) 파이프라인 원칙 (Phase 0)
+- **하드코딩 금지:** 스킬 쿨타임·영혼 소모·피해량·체간 피해·보스 패턴별 선딜/타격/후딜 타이밍·모션 PlayRate는 C++ 코드에 박아두지 않고 **`Data/*.csv` → `UDataTable` / `UPrimaryDataAsset`**으로 분리한다.
+- **AI 고속 밸런싱 & 확장 구조:**
+  - `Data/DT_PlayerSkills.csv` (`FActionSkillDataRow`): 기본 콤보 및 4종 코어 스킬(`QuickStep`, `ShadowRush`, `AbyssalHook`, `Resonance`, `Execute`)의 모든 수치·타이밍 관리
+  - `Data/DT_BossPatterns.csv` (`FActionBossPatternRow`): 보스별 공격 패턴(선딜, 타격 구간, 2연타 간격, 가드 불가 여부, 데미지/체간, 사거리, PlayRate 커브) 관리
+  - `Scripts/import_datatables.py`: CSV 수정 시 UE5 에디터 Python 자동화로 `DataTable` `.uasset`을 즉시 갱신해 C++ 재컴파일 없이 밸런싱 및 신규 클래스/보스 확장 속도를 극대화한다.
+
+## 6. 프로토타입 구현 매핑 (`ActionGame_prototype/Source/ActionGame_prototype/`)
+- `Action/ActionCombatData.h` + `Data/DT_PlayerSkills.csv` + `Data/DT_BossPatterns.csv` — Phase 0 데이터 주도 구조체(`FActionSkillDataRow`, `FActionBossPatternRow`, `UActionCharacterConfigDataAsset`) 및 CSV 원본
+- `Action/ActionAnimNotifies.h/.cpp` — Phase 1 프레임 동기화 `UAnimNotifyState_ActionAttackWindow`, `UAnimNotify_ActionBossStrike`, `UAnimNotify_ActionFootstep`
+- `Action/ActionCombatWidget.h/.cpp` — Phase 2 UMG 위젯 HUD (잔상 보스 HP 바, 흔들리는 체간 바, 붉은 위험 배너, 5종 스킬 카드)
 - `Action/ActionGameplayTags.h/.cpp` — `Config/DefaultGameplayTags.ini`와 1:1 일치하는 네이티브 Gameplay Tags
 - `Action/ActionAttributeSet.h/.cpp` — 서버 권한 및 리플리케이션 적용 `Health / Posture / Soul`
 - `Action/ActionAbilitySystemComponent.h/.cpp` — 태그 기반 어빌리티 활성화 및 즉시 캔슬 지원 ASC
