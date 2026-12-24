@@ -195,12 +195,16 @@ protected:
 	void DrawOnScreenMonitor();
 	void DrawBossWeaponDebugShapes();
 	void OnAutoLoopTimerTick();
+	void TickAutomatedM2CoopTest(float DeltaTime);
 	AActionGame_prototypeCharacter* GetOwningPlayerCharacter() const;
 
 	FTimerHandle AutoLoopTimerHandle;
 	int32 CurrentSlomoIndex = 0;
 	bool bInputBound = false;
 	bool bDelegateBound = false;
+	bool bVerifyM2Coop = false;
+	int32 M2CoopStage = 0;
+	float M2CoopTimer = 0.f;
 
 	FTransform InitialPlayerTransform;
 	bool bHasInitialPlayerTransform = false;

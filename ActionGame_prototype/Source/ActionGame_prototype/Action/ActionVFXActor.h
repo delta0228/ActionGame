@@ -16,7 +16,9 @@ enum class EActionVFXKind : uint8
 	DeflectClash,
 	RedTelegraph,
 	GroundRing,
-	HookBeam
+	HookBeam,
+	BladeSmear,
+	StoneDebris
 };
 
 /**
@@ -57,6 +59,11 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraSystem> SparkNiagara;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> DebrisMeshes;
+
+	TArray<FVector> DebrisVelocities;
 
 	EActionVFXKind VFXKind = EActionVFXKind::DeflectClash;
 	float Elapsed = 0.f;

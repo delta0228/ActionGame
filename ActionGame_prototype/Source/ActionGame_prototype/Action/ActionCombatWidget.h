@@ -87,6 +87,32 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTextBlock> CenterFeedbackText;
 
+	// M2 Co-op Ally Status & Revive HUD Elements (auto-shown when 2+ players are in session)
+	UPROPERTY()
+	TObjectPtr<UBorder> AllyContainer;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> AllyNameText;
+
+	UPROPERTY()
+	TObjectPtr<UProgressBar> AllyHPBar;
+
+	UPROPERTY()
+	TObjectPtr<UProgressBar> AllyReviveBar;
+
+	UPROPERTY()
+	TObjectPtr<UTextBlock> AllyStatusText;
+
+	// M4 Stage Objective Tracker Banner (auto-hidden when empty)
+	UPROPERTY()
+	TObjectPtr<UTextBlock> StageObjectiveText;
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Combat|UI")
+	void SetStageObjectiveText(const FString& InObjectiveText);
+
+protected:
+
 	// Smooth trailing animation state
 	float DisplayedBossHPRatio = 1.f;
 	float DisplayedBossPostureRatio = 0.f;

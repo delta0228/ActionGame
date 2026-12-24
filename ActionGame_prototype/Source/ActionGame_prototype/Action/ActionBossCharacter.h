@@ -16,7 +16,18 @@ class UAnimSequence;
 class USoundBase;
 class UParticleSystem;
 class UActionHD2DSpriteComponent;
+class UActionPhysicalHitComponent;
 class AActionGame_prototypeCharacter;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnActionBossDefeated, AActionBossCharacter*, DefeatedBoss);
+
+UENUM(BlueprintType)
+enum class EActionBossArchetype : uint8
+{
+	GreatswordKnight  UMETA(DisplayName = "Greatsword Knight (MVP Boss)"),
+	AshenLancer       UMETA(DisplayName = "Ashen Lancer (Long-Reach Mobility Boss)"),
+	AbyssalHighPriest UMETA(DisplayName = "Abyssal High Priest (2-Phase Caster/Parry Boss)")
+};
 
 UENUM(BlueprintType)
 enum class EBossAttackPattern : uint8
@@ -65,8 +76,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AI")
 	bool bAIEnabled = true;
 
+	/** When true (prototype/gym), boss respawns 6s after death. Set false in Stage Campaign so stage progresses! */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
+	bool bAutoRespawnOnDeath = true;
+
+	/** Fired on Server when this boss reaches 0 HP. */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
+	FOnActionBossDefeated OnBossDefeated;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
+	EActionBossArchetype BossArchetype = EActionBossArchetype::GreatswordKnight;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Identity")
 	FText DisplayName = FText::FromString(TEXT("GREATSWORD KNIGHT"));
+
+	/** Configures Boss stats, scale, rim lighting, and Phase 2 behavior cleanly for M4 Boss Archetypes. */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Identity")
+	void ConfigureBossArchetype(EActionBossArchetype InArchetype);
 
 	/** Phase 0 Data-Driven Boss Archetype & Attack Pattern Table */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
@@ -142,6 +168,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UActionHD2DSpriteComponent> HD2DSprite;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Physics")
+	TObjectPtr<UActionPhysicalHitComponent> PhysicalHitComp;
+
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Combat|State")
 	EBossAttackPattern CurrentPattern = EBossAttackPattern::None;
 
@@ -216,6 +245,9 @@ public:
 	void Multicast_PlayTelegraphFX(EBossAttackPattern Pattern, FVector TargetDir);
 
 	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlaySecondSlashMontage();
+
+	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayStrikeFX(EBossAttackPattern Pattern, FVector StrikeOrigin, FVector StrikeDir);
 
 	UFUNCTION(NetMulticast, Unreliable)
@@ -243,6 +275,7 @@ protected:
 	FActionBossPatternRow ActivePatternData;
 	bool bStrikeFiredByNotify = false;
 	bool bAnimNotifyStrikeWindowOpen = false;
+	bool bSecondHitDispatchedThisPattern = false;
 	TSet<TWeakObjectPtr<AActor>> HitPlayersThisSwing;
 	float WindUpElapsed = 0.f;
 	float PostureDecayRate = 8.f;

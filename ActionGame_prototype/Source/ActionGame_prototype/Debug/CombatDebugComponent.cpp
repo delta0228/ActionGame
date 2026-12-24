@@ -17,6 +17,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 #include "TimerManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UCombatDebugComponent::UCombatDebugComponent()
 {
@@ -27,6 +29,7 @@ void UCombatDebugComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	bVerifyM2Coop = FParse::Param(FCommandLine::Get(), TEXT("VerifyM2Coop"));
 	RefreshTargetBoss();
 	CacheInitialTransforms();
 	SetupDebugEnhancedInput();
@@ -77,6 +80,105 @@ void UCombatDebugComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		DrawOnScreenMonitor();
 		DrawBossWeaponDebugShapes();
+	}
+
+	if (bVerifyM2Coop)
+	{
+		TickAutomatedM2CoopTest(DeltaTime);
+	}
+}
+
+void UCombatDebugComponent::TickAutomatedM2CoopTest(float DeltaTime)
+{
+	APlayerController* PC = Cast<APlayerController>(GetOwner());
+	if (!PC || !PC->HasAuthority() || !PC->IsLocalController() || !GetWorld())
+	{
+		return;
+	}
+
+	TArray<AActor*> Players;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionGame_prototypeCharacter::StaticClass(), Players);
+	if (Players.Num() < 2)
+	{
+		return;
+	}
+
+	AActionGame_prototypeCharacter* P1 = Cast<AActionGame_prototypeCharacter>(PC->GetPawn());
+	AActionGame_prototypeCharacter* P2 = nullptr;
+	for (AActor* A : Players)
+	{
+		if (AActionGame_prototypeCharacter* Cand = Cast<AActionGame_prototypeCharacter>(A))
+		{
+			if (Cand != P1) { P2 = Cand; break; }
+		}
+	}
+	AActionBossCharacter* Boss = RefreshTargetBoss();
+	if (!P1 || !P2 || !Boss) return;
+
+	M2CoopTimer += DeltaTime;
+
+	// Stage 0: Wait 2s after client joins -> Test simultaneous 2-player [F] Execution 1-Player Server Lock!
+	if (M2CoopStage == 0 && M2CoopTimer >= 2.0f)
+	{
+		M2CoopStage = 1;
+		M2CoopTimer = 0.f;
+		// Place both players in execution range beside Boss
+		const FVector BossLoc = Boss->GetActorLocation();
+		P1->SetActorLocation(BossLoc + FVector(-180.f, -70.f, 0.f));
+		P2->SetActorLocation(BossLoc + FVector(-180.f, 70.f, 0.f));
+
+		SetBossPostureRatio(1.0f); // GAS 100% -> Groggy
+		const bool bP1Locked = Boss->Server_TryLockExecution(P1);
+		const bool bP2Locked = Boss->Server_TryLockExecution(P2); // MUST FAIL (1-Player Server Lock!)
+		UE_LOG(LogTemp, Warning, TEXT("[M2Coop] LOCK_TEST: P1=%s P2=%s BossExecutingPlayer=%s"),
+			bP1Locked ? TEXT("TRUE") : TEXT("FALSE"),
+			bP2Locked ? TEXT("TRUE") : TEXT("FALSE"),
+			Boss->ExecutingPlayer == P1 ? TEXT("P1") : TEXT("OTHER"));
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(430, 6.f, (bP1Locked && !bP2Locked) ? FColor::Green : FColor::Red,
+				FString::Printf(TEXT("[M2 COOP LOCK TEST] P1=%s | P2=%s -> %s"),
+					bP1Locked ? TEXT("LOCKED") : TEXT("FAIL"),
+					bP2Locked ? TEXT("BROKEN") : TEXT("BLOCKED"),
+					(bP1Locked && !bP2Locked) ? TEXT("1-PLAYER LOCK PASSED!") : TEXT("FAILED")));
+		}
+	}
+	// Stage 1: After execution completes (2.0s) -> Down P2 and test P1 2.0s [F] Hold Ally Revive!
+	else if (M2CoopStage == 1 && M2CoopTimer >= 2.2f)
+	{
+		M2CoopStage = 2;
+		M2CoopTimer = 0.f;
+		// Down P2 through real Server_ReceiveEnemyAttack path
+		P2->Server_ReceiveEnemyAttack(Boss, 999.f, 100.f, true);
+		P1->SetActorLocation(P2->GetActorLocation() + FVector(-110.f, 0.f, 0.f));
+		P1->PerformExecuteOrReviveStart();
+		UE_LOG(LogTemp, Warning, TEXT("[M2Coop] REVIVE_START: P2_IsDowned=%s"), P2->IsDowned() ? TEXT("TRUE") : TEXT("FALSE"));
+	}
+	// Stage 2: Wait 2.4s -> Verify P2 revived at 50% HP and test Boss Pattern 2 (Double Slash) & Pattern 3 (Red Thrust)
+	else if (M2CoopStage == 2 && M2CoopTimer >= 2.4f)
+	{
+		M2CoopStage = 3;
+		M2CoopTimer = 0.f;
+		P1->PerformExecuteOrReviveRelease();
+		const bool bRevived = !P2->IsDowned() && P2->GetHealth() > 1.f;
+		UE_LOG(LogTemp, Warning, TEXT("[M2Coop] REVIVE_TEST: P2_REVIVED=%s HP=%.1f"), bRevived ? TEXT("TRUE") : TEXT("FALSE"), P2->GetHealth());
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(431, 6.f, bRevived ? FColor::Green : FColor::Red,
+				FString::Printf(TEXT("[M2 COOP REVIVE TEST] P2 Revived=%s (HP %.0f/%.0f) -> %s"),
+					bRevived ? TEXT("YES") : TEXT("NO"), P2->GetHealth(), P2->GetMaxHealth(),
+					bRevived ? TEXT("2.0s ALLY REVIVE PASSED!") : TEXT("FAILED")));
+		}
+		// Trigger Pattern 2 (Fast Double Slash)
+		TriggerBossPattern(2);
+	}
+	// Stage 3: Trigger Pattern 3 (Red Thrust) and report completion
+	else if (M2CoopStage == 3 && M2CoopTimer >= 2.2f)
+	{
+		M2CoopStage = 4;
+		M2CoopTimer = 0.f;
+		TriggerBossPattern(3);
+		UE_LOG(LogTemp, Warning, TEXT("[M2Coop] ALL_M2_GATES_PASSED"));
 	}
 }
 

@@ -21,12 +21,21 @@ class UAnimInstance;
 class UActionAbilitySystemComponent;
 class UActionAttributeSet;
 class UActionHD2DSpriteComponent;
+class UActionPhysicalHitComponent;
 class AActionBossCharacter;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnActionParryEvaluated, bool, bSuccess, float, OffsetSeconds, FVector, WorldLocation);
+
+UENUM(BlueprintType)
+enum class EActionPlayerClass : uint8
+{
+	Executioner     UMETA(DisplayName = "Executioner (Balanced Parry/Rush)"),
+	AbyssalHunter   UMETA(DisplayName = "Abyssal Hunter (High-Speed Evasion)"),
+	CovenantPriest  UMETA(DisplayName = "Covenant Priest (Support / SoulMark)")
+};
 
 UENUM(BlueprintType)
 enum class EBufferedCombatInput : uint8
@@ -88,7 +97,22 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
 
-	// --- Phase 0: Data-Driven Character Config & Skill Table ---
+	// --- Phase 0 / M4: Data-Driven Character Config, Class & Telemetry ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category = "Combat|Class")
+	EActionPlayerClass PlayerClass = EActionPlayerClass::Executioner;
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|Class")
+	void SetPlayerClass(EActionPlayerClass NewClass);
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Class")
+	FString GetPlayerClassDisplayName() const;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Stats")
+	int32 TotalPerfectDeflects = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Stats")
+	int32 TotalExecutions = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Data")
 	TObjectPtr<UActionCharacterConfigDataAsset> CharacterConfigData;
 
@@ -121,6 +145,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UActionHD2DSpriteComponent> HD2DSprite;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Physics")
+	TObjectPtr<UActionPhysicalHitComponent> PhysicalHitComp;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|VFX")
 	TObjectPtr<UParticleSystem> DeflectSparksVFX;

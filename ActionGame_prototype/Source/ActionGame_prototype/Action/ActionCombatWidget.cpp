@@ -166,16 +166,47 @@ TSharedRef<SWidget> UActionCombatWidget::RebuildWidget()
 		}
 
 		UTextBlock* Footer = CreateStyledText(Root, FVector2D(-20.f, -18.f), FVector2D(660.f, 22.f), 9, FLinearColor(0.76f, 0.75f, 0.70f, 0.85f), ETextJustify::Right);
-		Footer->SetText(FText::FromString(TEXT("WASD Move  |  LMB Combo  |  RMB Deflect  |  SPACE Step  |  Q Rush  |  E Hook  |  R Resonance  |  F Execute")));
+		Footer->SetText(FText::FromString(TEXT("WASD Move  |  LMB Combo  |  RMB Deflect  |  SPACE Step  |  Q Rush  |  E Hook  |  R Resonance  |  F Execute / Revive")));
 		if (UCanvasPanelSlot* FootSlot = Cast<UCanvasPanelSlot>(Footer->Slot))
 		{
 			FootSlot->SetAnchors(FAnchors(1.f, 1.f, 1.f, 1.f));
 			FootSlot->SetAlignment(FVector2D(1.f, 1.f));
 			FootSlot->SetPosition(FVector2D(-20.f, -14.f));
 		}
+
+		// ====================================================================
+		// 4. TOP-RIGHT: Co-op Ally Status & 2s Revive Progress (M2 Multiplayer)
+		// ====================================================================
+		AllyContainer = CreateFramedPanel(Root, FAnchors(1.f, 0.f, 1.f, 0.f), FVector2D(1.f, 0.f), FVector2D(-22.f, 22.f), FVector2D(260.f, 78.f), DarkBg, GoldTrim);
+		UCanvasPanel* AllyCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+		AllyContainer->SetContent(AllyCanvas);
+
+		AllyNameText = CreateStyledText(AllyCanvas, FVector2D(10.f, 6.f), FVector2D(236.f, 18.f), 10, FLinearColor(0.84f, 0.94f, 1.f), ETextJustify::Left);
+		AllyHPBar = CreateStyledBar(AllyCanvas, FVector2D(10.f, 28.f), FVector2D(236.f, 13.f), FLinearColor(0.24f, 0.78f, 0.42f, 1.f), BarTrough);
+		AllyReviveBar = CreateStyledBar(AllyCanvas, FVector2D(10.f, 46.f), FVector2D(236.f, 10.f), FLinearColor(1.f, 0.82f, 0.16f, 1.f), BarTrough);
+		AllyReviveBar->SetPercent(0.f);
+		AllyStatusText = CreateStyledText(AllyCanvas, FVector2D(10.f, 58.f), FVector2D(236.f, 16.f), 8, FLinearColor(1.f, 0.85f, 0.25f), ETextJustify::Left);
+		if (UWidget* AllyOuter = AllyContainer->GetParent())
+		{
+			AllyOuter->SetVisibility(ESlateVisibility::Collapsed);
+		}
+
+		// ====================================================================
+		// 5. TOP-LEFT (below monitor): Stage Objective Banner (M4 Campaign)
+		// ====================================================================
+		StageObjectiveText = CreateStyledText(Root, FVector2D(24.f, 146.f), FVector2D(460.f, 44.f), 12, FLinearColor(0.98f, 0.88f, 0.54f), ETextJustify::Left);
+		StageObjectiveText->SetText(FText::GetEmpty());
 	}
 
 	return Super::RebuildWidget();
+}
+
+void UActionCombatWidget::SetStageObjectiveText(const FString& InObjectiveText)
+{
+	if (StageObjectiveText)
+	{
+		StageObjectiveText->SetText(FText::FromString(InObjectiveText));
+	}
 }
 
 void UActionCombatWidget::NativeConstruct()
@@ -192,7 +223,80 @@ void UActionCombatWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	if (!World) return;
 
 	AActionGame_prototypeCharacter* Player = Cast<AActionGame_prototypeCharacter>(GetOwningPlayerPawn());
-	AActionBossCharacter* Boss = Cast<AActionBossCharacter>(UGameplayStatics::GetActorOfClass(World, AActionBossCharacter::StaticClass()));
+
+	// Pick nearest living Boss (or nearest dead boss if all vanquished) so multi-boss stages display the right boss!
+	AActionBossCharacter* Boss = nullptr;
+	{
+		TArray<AActor*> AllBosses;
+		UGameplayStatics::GetAllActorsOfClass(World, AActionBossCharacter::StaticClass(), AllBosses);
+		float BestDistSq = FLT_MAX;
+		const FVector RefLoc = Player ? Player->GetActorLocation() : FVector::ZeroVector;
+		for (AActor* A : AllBosses)
+		{
+			if (AActionBossCharacter* Cand = Cast<AActionBossCharacter>(A))
+			{
+				const float DistSq = FVector::DistSquared(RefLoc, Cand->GetActorLocation()) + (Cand->IsDead() ? 1e10f : 0.f);
+				if (DistSq < BestDistSq)
+				{
+					BestDistSq = DistSq;
+					Boss = Cand;
+				}
+			}
+		}
+	}
+
+	// Update Co-op Ally Status Panel (M2 Listen Server 2-Player HUD)
+	if (AllyContainer)
+	{
+		AActionGame_prototypeCharacter* Ally = nullptr;
+		TArray<AActor*> AllPlayers;
+		UGameplayStatics::GetAllActorsOfClass(World, AActionGame_prototypeCharacter::StaticClass(), AllPlayers);
+		for (AActor* A : AllPlayers)
+		{
+			if (AActionGame_prototypeCharacter* P = Cast<AActionGame_prototypeCharacter>(A))
+			{
+				if (P != Player)
+				{
+					Ally = P;
+					break;
+				}
+			}
+		}
+
+		if (UWidget* AllyOuter = AllyContainer->GetParent())
+		{
+			AllyOuter->SetVisibility(Ally ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+		if (Ally)
+		{
+			const float AllyHP = Ally->GetMaxHealth() > 0.f ? Ally->GetHealth() / Ally->GetMaxHealth() : 0.f;
+			if (AllyHPBar) AllyHPBar->SetPercent(AllyHP);
+			if (AllyReviveBar) AllyReviveBar->SetPercent(Player ? Player->ReviveProgress : 0.f);
+			if (AllyNameText)
+			{
+				AllyNameText->SetText(FText::FromString(Ally->IsDowned() ? TEXT("ALLY: DOWNED!") : TEXT("ALLY: CO-OP PARTNER")));
+			}
+			if (AllyStatusText)
+			{
+				if (Ally->IsDowned())
+				{
+					const float Pct = (Player ? Player->ReviveProgress : 0.f) * 100.f;
+					AllyStatusText->SetText(FText::FromString(Pct > 1.f
+						? FString::Printf(TEXT("REVIVING ALLY... %.0f%%"), Pct)
+						: TEXT("APPROACH & HOLD [F] 2.0s TO REVIVE")));
+				}
+				else
+				{
+					AllyStatusText->SetText(FText::FromString(FString::Printf(TEXT("HP %.0f / %.0f"), Ally->GetHealth(), Ally->GetMaxHealth())));
+				}
+			}
+		}
+	}
+
+	if (BossContainer && BossContainer->GetParent())
+	{
+		BossContainer->GetParent()->SetVisibility(Boss ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 
 	// Update Boss UI with smooth ghost HP lag & dynamic posture shake
 	if (Boss && BossHPBar && BossHPGhostBar && BossPostureBar)
@@ -232,7 +336,8 @@ void UActionCombatWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 			: FLinearColor(0.98f, 0.76f, 0.14f, 1.f);
 		BossPostureBar->SetFillColorAndOpacity(PostureCol);
 
-		BossNameText->SetText(FText::FromString(Boss->IsDead() ? TEXT("GREATSWORD KNIGHT  -  VANQUISHED") : TEXT("GREATSWORD KNIGHT")));
+		const FString BossTitle = Boss->DisplayName.IsEmpty() ? TEXT("GREATSWORD KNIGHT") : Boss->DisplayName.ToString().ToUpper();
+		BossNameText->SetText(FText::FromString(Boss->IsDead() ? (BossTitle + TEXT("  -  VANQUISHED")) : BossTitle));
 		BossHPText->SetText(FText::FromString(FString::Printf(TEXT("HP  %.0f / %.0f"), Boss->GetHealth(), Boss->GetMaxHealth())));
 		BossPostureText->SetText(FText::FromString(FString::Printf(TEXT("POSTURE  %.0f%%"), TargetPosture * 100.f)));
 
@@ -268,7 +373,7 @@ void UActionCombatWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	// Update Player UI & Skill Cards
 	if (Player && PlayerHPBar && PlayerPostureBar && PlayerSoulBar)
 	{
-		FString Status = TEXT("EXECUTIONER");
+		FString Status = Player->GetPlayerClassDisplayName();
 		if (Player->IsDowned()) Status += TEXT("  [DOWNED]");
 		else if (Player->bIsResonanceActive) Status += TEXT("  [RESONANCE ACTIVE]");
 		else if (Player->bPostDeflectEmpowered) Status += TEXT("  [Q EMPOWERED]");

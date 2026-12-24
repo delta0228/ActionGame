@@ -6,8 +6,10 @@
 #include "Action/ActionGameplayTags.h"
 #include "Action/ActionGameplayAbilities.h"
 #include "Action/ActionBossCharacter.h"
+#include "Action/ActionEnemyCharacter.h"
 #include "Action/ActionVFXActor.h"
 #include "Action/ActionHD2DSpriteComponent.h"
+#include "Action/ActionPhysicalHitComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
@@ -136,6 +138,9 @@ AActionGame_prototypeCharacter::AActionGame_prototypeCharacter()
 	HD2DSprite = CreateDefaultSubobject<UActionHD2DSpriteComponent>(TEXT("HD2DSprite"));
 	HD2DSprite->SetupAttachment(RootComponent);
 
+	// M3 Physical Animation upper-body hit & parry recoil
+	PhysicalHitComp = CreateDefaultSubobject<UActionPhysicalHitComponent>(TEXT("PhysicalHitComp"));
+
 	// Real layered metallic deflect SFX + Kwang swing effort
 	static ConstructorHelpers::FObjectFinder<USoundBase> HighSfx(TEXT("/Game/HighResArt/Audio/SFX_DeflectHigh.SFX_DeflectHigh"));
 	if (HighSfx.Succeeded()) DeflectMetalHighSound = HighSfx.Object;
@@ -163,6 +168,65 @@ void AActionGame_prototypeCharacter::GetLifetimeReplicatedProps(TArray<FLifetime
 	DOREPLIFETIME(AActionGame_prototypeCharacter, bPostDeflectEmpowered);
 	DOREPLIFETIME(AActionGame_prototypeCharacter, ComboStep);
 	DOREPLIFETIME(AActionGame_prototypeCharacter, ReviveProgress);
+	DOREPLIFETIME(AActionGame_prototypeCharacter, PlayerClass);
+}
+
+void AActionGame_prototypeCharacter::SetPlayerClass(EActionPlayerClass NewClass)
+{
+	PlayerClass = NewClass;
+
+	float ClassHP = 100.f;
+	float ClassSpeed = 560.f;
+	FLinearColor ClassTint(0.20f, 0.24f, 0.34f, 1.f);
+
+	if (PlayerClass == EActionPlayerClass::AbyssalHunter)
+	{
+		ClassHP = 85.f;
+		ClassSpeed = 640.f;
+		ClassTint = FLinearColor(0.10f, 0.36f, 0.32f, 1.f);
+	}
+	else if (PlayerClass == EActionPlayerClass::CovenantPriest)
+	{
+		ClassHP = 115.f;
+		ClassSpeed = 520.f;
+		ClassTint = FLinearColor(0.32f, 0.18f, 0.42f, 1.f);
+	}
+
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = ClassSpeed;
+	}
+	if (HasAuthority() && AttributeSet)
+	{
+		AttributeSet->InitMaxHealth(ClassHP);
+		AttributeSet->InitHealth(ClassHP);
+		AttributeSet->InitPosture(0.f);
+	}
+	if (GetMesh() && !UActionHD2DSpriteComponent::IsHD2DModeActive())
+	{
+		if (UMaterialInterface* DarkIron4K = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/HighResArt/Materials/M_DarkIronArmor_4K.M_DarkIronArmor_4K")))
+		{
+			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(DarkIron4K, this))
+			{
+				MID->SetVectorParameterValue(TEXT("TintColor"), ClassTint);
+				for (int32 s = 0; s < FMath::Max(1, GetMesh()->GetNumMaterials()); ++s)
+				{
+					GetMesh()->SetMaterial(s, MID);
+				}
+			}
+		}
+	}
+	ShowFeedback(FString::Printf(TEXT("CLASS SELECTED: %s"), *GetPlayerClassDisplayName()), FLinearColor(0.85f, 0.92f, 1.f), 1.6f);
+}
+
+FString AActionGame_prototypeCharacter::GetPlayerClassDisplayName() const
+{
+	switch (PlayerClass)
+	{
+	case EActionPlayerClass::AbyssalHunter:  return TEXT("ABYSSAL HUNTER");
+	case EActionPlayerClass::CovenantPriest: return TEXT("COVENANT PRIEST");
+	default:                                 return TEXT("EXECUTIONER");
+	}
 }
 
 void AActionGame_prototypeCharacter::BeginPlay()
@@ -196,6 +260,10 @@ void AActionGame_prototypeCharacter::BeginPlay()
 			GetMesh()->SetAnimInstanceClass(KwangAnimBPClass);
 		}
 		GetMesh()->SetVisibility(true, true);
+	}
+	if (PhysicalHitComp && GetMesh())
+	{
+		PhysicalHitComp->InitializeForMesh(GetMesh(), TEXT("spine_01"));
 	}
 	if (bHD2D && HD2DSprite && GetMesh())
 	{
@@ -734,6 +802,33 @@ void AActionGame_prototypeCharacter::Server_PerformAttack_Implementation(FVector
 	const float SoulGain = Row ? Row->SoulGainOnHit : 8.f;
 	const float HitstopDur = Row ? Row->HitstopDuration : 0.03f;
 
+	// Hit Regular MVP Enemies (Shieldbearer / Crossbowman)
+	const float ClassReachBonus = (PlayerClass == EActionPlayerClass::CovenantPriest) ? 1.25f : 1.0f;
+	const float ClassDmgMult = (PlayerClass == EActionPlayerClass::AbyssalHunter) ? 1.15f : 1.0f;
+	TArray<AActor*> Enemies;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionEnemyCharacter::StaticClass(), Enemies);
+	for (AActor* Actor : Enemies)
+	{
+		AActionEnemyCharacter* Enemy = Cast<AActionEnemyCharacter>(Actor);
+		if (!Enemy || Enemy->IsDead()) continue;
+
+		FVector ToEnemy = Enemy->GetActorLocation() - GetActorLocation();
+		ToEnemy.Z = 0.f;
+		if (ToEnemy.Size() <= Range * ClassReachBonus && FVector::DotProduct(AimDir, ToEnemy.GetSafeNormal()) >= 0.22f)
+		{
+			Enemy->Server_ApplyCombatHit(this, HealthDmg * ClassDmgMult, PostureDmg, false);
+			if (PlayerClass == EActionPlayerClass::CovenantPriest && Enemy->GetAbilitySystemComponent())
+			{
+				Enemy->GetAbilitySystemComponent()->AddLooseGameplayTag(ActionGameplayTags::Debuff_SoulMark);
+			}
+			if (AttributeSet)
+			{
+				AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + SoulGain, 0.f, AttributeSet->GetMaxSoul()));
+			}
+			Multicast_TriggerLocalHitstop(HitstopDur, 0.05f);
+		}
+	}
+
 	TArray<AActor*> Bosses;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionBossCharacter::StaticClass(), Bosses);
 	for (AActor* Actor : Bosses)
@@ -743,9 +838,13 @@ void AActionGame_prototypeCharacter::Server_PerformAttack_Implementation(FVector
 
 		FVector ToBoss = Boss->GetActorLocation() - GetActorLocation();
 		ToBoss.Z = 0.f;
-		if (ToBoss.Size() <= Range && FVector::DotProduct(AimDir, ToBoss.GetSafeNormal()) >= 0.25f)
+		if (ToBoss.Size() <= Range * ClassReachBonus && FVector::DotProduct(AimDir, ToBoss.GetSafeNormal()) >= 0.25f)
 		{
-			Boss->Server_ApplyCombatHit(this, HealthDmg, PostureDmg, false);
+			Boss->Server_ApplyCombatHit(this, HealthDmg * ClassDmgMult, PostureDmg, false);
+			if (PlayerClass == EActionPlayerClass::CovenantPriest && Boss->GetAbilitySystemComponent())
+			{
+				Boss->GetAbilitySystemComponent()->AddLooseGameplayTag(ActionGameplayTags::Debuff_SoulMark);
+			}
 			if (AttributeSet)
 			{
 				AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + SoulGain, 0.f, AttributeSet->GetMaxSoul()));
@@ -949,6 +1048,21 @@ void AActionGame_prototypeCharacter::Server_PerformShadowRush_Implementation(FVe
 	Multicast_PlayCombatFX(GetActorLocation(), AimDir, 4);
 
 	const float Mult = bEmpowered ? EmpMult : 1.0f;
+	TArray<AActor*> Enemies;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionEnemyCharacter::StaticClass(), Enemies);
+	for (AActor* Actor : Enemies)
+	{
+		AActionEnemyCharacter* Enemy = Cast<AActionEnemyCharacter>(Actor);
+		if (!Enemy || Enemy->IsDead()) continue;
+		FVector ToE = Enemy->GetActorLocation() - GetActorLocation();
+		ToE.Z = 0.f;
+		if (ToE.Size() <= Range && FVector::DotProduct(AimDir, ToE.GetSafeNormal()) >= 0.30f)
+		{
+			Enemy->Server_ApplyCombatHit(this, BaseHP * Mult, BasePosture * Mult, bEmpowered);
+			Multicast_TriggerLocalHitstop(bEmpowered ? 0.06f : 0.04f, 0.05f);
+		}
+	}
+
 	TArray<AActor*> Bosses;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionBossCharacter::StaticClass(), Bosses);
 	for (AActor* Actor : Bosses)
@@ -992,8 +1106,23 @@ void AActionGame_prototypeCharacter::Server_PerformAbyssalHook_Implementation(FV
 {
 	if (!AttributeSet || AttributeSet->GetSoul() < 20.f || bIsDowned || bIsExecuting) return;
 
-	AActionBossCharacter* BestTarget = nullptr;
+	AActionBossCharacter* BestBoss = nullptr;
+	AActionEnemyCharacter* BestEnemy = nullptr;
 	float BestDist = 1100.f;
+
+	TArray<AActor*> Enemies;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionEnemyCharacter::StaticClass(), Enemies);
+	for (AActor* Actor : Enemies)
+	{
+		AActionEnemyCharacter* Enemy = Cast<AActionEnemyCharacter>(Actor);
+		if (!Enemy || Enemy->IsDead()) continue;
+		const float Dist = FVector::Dist(GetActorLocation(), Enemy->GetActorLocation());
+		if (Dist < BestDist)
+		{
+			BestDist = Dist;
+			BestEnemy = Enemy;
+		}
+	}
 
 	TArray<AActor*> Bosses;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionBossCharacter::StaticClass(), Bosses);
@@ -1006,17 +1135,30 @@ void AActionGame_prototypeCharacter::Server_PerformAbyssalHook_Implementation(FV
 		if (Dist < BestDist)
 		{
 			BestDist = Dist;
-			BestTarget = Target;
+			BestBoss = Target;
+			BestEnemy = nullptr;
 		}
 	}
 
-	if (!BestTarget)
+	if (!BestBoss && !BestEnemy)
 	{
 		Client_ShowFeedback(TEXT("NO TARGET IN HOOK RANGE"), FLinearColor(0.8f, 0.8f, 0.8f));
 		return;
 	}
 
 	AttributeSet->SetSoul(AttributeSet->GetSoul() - 20.f);
+	if (BestEnemy)
+	{
+		// Small enemy: pull directly toward player per GAME_SPEC.md!
+		FVector DirToEnemy = (BestEnemy->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Multicast_PlayCombatFX(GetActorLocation(), BestEnemy->GetActorLocation(), 5);
+		BestEnemy->LaunchCharacter(-DirToEnemy * 1150.f + FVector(0.f, 0.f, 130.f), true, false);
+		BestEnemy->Server_ApplyCombatHit(this, 18.f, 20.f, false);
+		Client_ShowFeedback(TEXT("ABYSSAL HOOK: ENEMY PULLED!"), FLinearColor(0.75f, 0.35f, 1.f));
+		return;
+	}
+
+	AActionBossCharacter* BestTarget = BestBoss;
 	FVector DirToTarget = (BestTarget->GetActorLocation() - GetActorLocation()).GetSafeNormal();
 	DirToTarget.Z = 0.f;
 
@@ -1065,7 +1207,7 @@ void AActionGame_prototypeCharacter::Server_PerformResonance_Implementation()
 	AttributeSet->SetSoul(0.f);
 	Multicast_PlayCombatFX(GetActorLocation(), FVector::UpVector, 6);
 
-	// 10s Party-wide Deflect Window Buff
+	// 10s Party-wide Deflect Window Buff (+ Covenant Priest heals HP & clears Posture!)
 	TArray<AActor*> Players;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionGame_prototypeCharacter::StaticClass(), Players);
 	for (AActor* Actor : Players)
@@ -1073,6 +1215,11 @@ void AActionGame_prototypeCharacter::Server_PerformResonance_Implementation()
 		if (AActionGame_prototypeCharacter* Ally = Cast<AActionGame_prototypeCharacter>(Actor))
 		{
 			Ally->Server_ApplyResonanceBuff(10.0f);
+			if (PlayerClass == EActionPlayerClass::CovenantPriest && Ally->AttributeSet)
+			{
+				Ally->AttributeSet->SetHealth(FMath::Clamp(Ally->AttributeSet->GetHealth() + 35.f, 0.f, Ally->AttributeSet->GetMaxHealth()));
+				Ally->AttributeSet->SetPosture(Ally->AttributeSet->GetPosture() * 0.5f);
+			}
 		}
 	}
 
@@ -1150,9 +1297,35 @@ void AActionGame_prototypeCharacter::Server_TryExecute_Implementation()
 					SetActorRotation(FRotator(0.f, DirToBoss.Rotation().Yaw, 0.f));
 				}
 
+				TotalExecutions++;
 				Multicast_PlayCombatFX(Boss->GetActorLocation(), DirToBoss.GetSafeNormal(), 7);
 				Multicast_TriggerLocalHitstop(0.06f, 0.05f);
 				Client_ShowFeedback(TEXT("EXECUTION! (1-PLAYER SERVER LOCK) -250 HP"), FLinearColor(1.f, 0.78f, 0.1f));
+				return;
+			}
+		}
+	}
+
+	// Also allow [F] Execution on Posture-Broken regular enemies (Shieldbearer / Crossbowman)!
+	TArray<AActor*> Enemies;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionEnemyCharacter::StaticClass(), Enemies);
+	for (AActor* Actor : Enemies)
+	{
+		AActionEnemyCharacter* Enemy = Cast<AActionEnemyCharacter>(Actor);
+		if (!Enemy || !Enemy->IsPostureBroken()) continue;
+		if (FVector::Dist(GetActorLocation(), Enemy->GetActorLocation()) <= 310.f)
+		{
+			if (Enemy->Server_ExecuteEnemy(this))
+			{
+				TotalExecutions++;
+				FVector DirToE = (Enemy->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+				Multicast_PlayCombatFX(Enemy->GetActorLocation(), DirToE, 7);
+				Multicast_TriggerLocalHitstop(0.06f, 0.05f);
+				Client_ShowFeedback(TEXT("ENEMY EXECUTED! (+25 SOUL)"), FLinearColor(1.f, 0.78f, 0.15f));
+				if (AttributeSet)
+				{
+					AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + 25.f, 0.f, AttributeSet->GetMaxSoul()));
+				}
 				return;
 			}
 		}
@@ -1206,8 +1379,9 @@ void AActionGame_prototypeCharacter::UpdateAllyRevive(float DeltaTime)
 		return;
 	}
 
-	// 2.0s interaction to revive ally per GAME_SPEC.md
-	ReviveProgress = FMath::Clamp(ReviveProgress + DeltaTime / 2.0f, 0.f, 1.f);
+	// 2.0s interaction to revive ally (1.0s for Covenant Priest passive!)
+	const float ReviveDur = (PlayerClass == EActionPlayerClass::CovenantPriest) ? 1.0f : 2.0f;
+	ReviveProgress = FMath::Clamp(ReviveProgress + DeltaTime / ReviveDur, 0.f, 1.f);
 	if (ReviveProgress >= 1.0f)
 	{
 		ReviveProgress = 0.f;
@@ -1240,10 +1414,20 @@ bool AActionGame_prototypeCharacter::Server_ReceiveEnemyAttack(AActor* Attacker,
 
 	const FVector HitDir = Attacker ? (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
 
-	// 1. QuickStep Invulnerable Frames (evades even Red Unblockable Thrust!)
+	// 1. QuickStep Invulnerable Frames (Abyssal Hunter gets Just-Dodge Soul & Empowered Counter!)
 	if (bIsInvulnerable)
 	{
-		Client_ShowFeedback(TEXT("SHADOW STEP DODGED! (INVULNERABLE)"), FLinearColor(0.4f, 0.95f, 1.f));
+		if (PlayerClass == EActionPlayerClass::AbyssalHunter && AttributeSet)
+		{
+			AttributeSet->SetSoul(FMath::Clamp(AttributeSet->GetSoul() + 15.f, 0.f, AttributeSet->GetMaxSoul()));
+			bPostDeflectEmpowered = true;
+			GetWorldTimerManager().SetTimer(EmpoweredTimerHandle, [this]() { bPostDeflectEmpowered = false; }, 2.5f, false);
+			Client_ShowFeedback(TEXT("JUST DODGE! (+15 SOUL / Q EMPOWERED)"), FLinearColor(0.25f, 1.f, 0.85f));
+		}
+		else
+		{
+			Client_ShowFeedback(TEXT("SHADOW STEP DODGED! (INVULNERABLE)"), FLinearColor(0.4f, 0.95f, 1.f));
+		}
 		return false;
 	}
 
@@ -1253,6 +1437,7 @@ bool AActionGame_prototypeCharacter::Server_ReceiveEnemyAttack(AActor* Attacker,
 	const float NowTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if (!bUnblockable && bIsDeflecting)
 	{
+		TotalPerfectDeflects++;
 		const float RemainingWin = FMath::Max(0.f, DeflectWindowEndTime - NowTime);
 		OnParryEvaluated.Broadcast(true, RemainingWin, GetActorLocation() + FVector(0.f, 0.f, 45.f));
 
@@ -1463,18 +1648,24 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 	const FRotator DirRot = Direction.Rotation();
 	switch (FxType)
 	{
-	case 0: // Normal Slash Impact (AAA Kwang primary impact sparks)
+	case 0: // Normal Slash Impact (AAA Kwang primary impact sparks + M3 Blade Smear)
 		if (PrimaryImpactVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), PrimaryImpactVFX, Location + Direction * 115.f + FVector(0.f, 0.f, 20.f), DirRot, FVector(1.0f));
 		}
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 24.f), DirRot, EActionVFXKind::BladeSmear, FLinearColor(0.84f, 0.92f, 1.f), 0.13f, 0.95f, false);
 		break;
-	case 1: // Perfect Deflect (AAA Golden-Orange Metallic Sparks + Clash Light + Layered SFX + Directional Shake)
+	case 1: // Perfect Deflect (AAA Golden-Orange Metallic Sparks + M3 Debris + Physical Recoil + Layered SFX)
 		if (DeflectSparksVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location, DirRot, FVector(2.2f));
 		}
 		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.72f, 0.10f), 0.22f, 1.15f, false);
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::StoneDebris, FLinearColor(1.f, 0.80f, 0.18f), 0.42f, 0.80f, false);
+		if (PhysicalHitComp)
+		{
+			PhysicalHitComp->TriggerHitRecoil(-Direction, 1200.f, 0.34f, 0.22f);
+		}
 		FlashCombatLight(FLinearColor(1.f, 0.78f, 0.14f), 60000.f);
 		PlayLayeredDeflectSound(Location);
 		TriggerDirectionalCameraShake(Direction, 22.f);
@@ -1536,10 +1727,14 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		PlayLayeredDeflectSound(Location);
 		TriggerDirectionalCameraShake(Direction, 32.f);
 		break;
-	case 8: // Player hit impact
+	case 8: // Player hit impact (M3 Physical Animation recoil)
 		if (PrimaryImpactVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), PrimaryImpactVFX, Location, DirRot, FVector(1.3f));
+		}
+		if (PhysicalHitComp)
+		{
+			PhysicalHitComp->TriggerHitRecoil(Direction, 1750.f, 0.44f, 0.26f);
 		}
 		FlashCombatLight(FLinearColor(1.f, 0.1f, 0.1f), 28000.f);
 		TriggerDirectionalCameraShake(Direction, 24.f);

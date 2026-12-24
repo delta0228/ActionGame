@@ -3,7 +3,9 @@
 #include "Action/ActionAttributeSet.h"
 #include "Action/ActionGameplayTags.h"
 #include "Action/ActionVFXActor.h"
+#include "Action/ActionProjectile.h"
 #include "Action/ActionHD2DSpriteComponent.h"
+#include "Action/ActionPhysicalHitComponent.h"
 #include "ActionGame_prototypeCharacter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
@@ -50,27 +52,20 @@ AActionBossCharacter::AActionBossCharacter()
 		GetMesh()->SetAnimInstanceClass(GreystoneAnimBP.Class);
 	}
 
-	// AAA Paragon Greystone Combat Montages, Stun & Collapse Death
+	// AAA Paragon Greystone Combat Montages (prefer M1/M2 AnimNotifyState-synced copies when present)
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> M2DoubleA(TEXT("/Game/CombatGym/Animations/AM_Boss_DoubleSlashA_M2.AM_Boss_DoubleSlashA_M2"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryA(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryA_Montage.Attack_PrimaryA_Montage"));
-	if (PrimaryA.Succeeded()) DoubleSlashMontageA = PrimaryA.Object;
+	DoubleSlashMontageA = M2DoubleA.Succeeded() ? M2DoubleA.Object : (PrimaryA.Succeeded() ? PrimaryA.Object : nullptr);
 
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> M2DoubleB(TEXT("/Game/CombatGym/Animations/AM_Boss_DoubleSlashB_M2.AM_Boss_DoubleSlashB_M2"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryB(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryB_Montage.Attack_PrimaryB_Montage"));
-	if (PrimaryB.Succeeded()) DoubleSlashMontageB = PrimaryB.Object;
+	DoubleSlashMontageB = M2DoubleB.Succeeded() ? M2DoubleB.Object : (PrimaryB.Succeeded() ? PrimaryB.Object : nullptr);
 
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> M1Overhead(TEXT("/Game/CombatGym/Animations/AM_Boss_Overhead_M1.AM_Boss_Overhead_M1"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> M2RedThrust(TEXT("/Game/CombatGym/Animations/AM_Boss_RedThrust_M2.AM_Boss_RedThrust_M2"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> PrimaryC(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Attack_PrimaryC_Montage.Attack_PrimaryC_Montage"));
-	if (M1Overhead.Succeeded())
-	{
-		OverheadMontage = M1Overhead.Object;
-	}
-	else if (PrimaryC.Succeeded())
-	{
-		OverheadMontage = PrimaryC.Object;
-	}
-	if (PrimaryC.Succeeded())
-	{
-		RedThrustMontage = PrimaryC.Object;
-	}
+	OverheadMontage = M1Overhead.Succeeded() ? M1Overhead.Object : (PrimaryC.Succeeded() ? PrimaryC.Object : nullptr);
+	RedThrustMontage = M2RedThrust.Succeeded() ? M2RedThrust.Object : (PrimaryC.Succeeded() ? PrimaryC.Object : nullptr);
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> StunSeq(TEXT("/Game/ParagonGreystone/Characters/Heroes/Greystone/Animations/Stun_Idle.Stun_Idle"));
 	if (StunSeq.Succeeded()) StaggerAnimSequence = StunSeq.Object;
@@ -108,6 +103,9 @@ AActionBossCharacter::AActionBossCharacter()
 	HD2DSprite = CreateDefaultSubobject<UActionHD2DSpriteComponent>(TEXT("HD2DSprite"));
 	HD2DSprite->SetupAttachment(RootComponent);
 
+	// M3 Physical Animation upper-body hit & parry recoil
+	PhysicalHitComp = CreateDefaultSubobject<UActionPhysicalHitComponent>(TEXT("PhysicalHitComp"));
+
 	// GAS components (Minimal replication for AI boss)
 	AbilitySystemComponent = CreateDefaultSubobject<UActionAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
@@ -142,6 +140,23 @@ void AActionBossCharacter::BeginPlay()
 	if (UAnimMontage* CustomOverhead = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_Overhead_M1.AM_Boss_Overhead_M1")))
 	{
 		OverheadMontage = CustomOverhead;
+	}
+	if (UAnimMontage* CustomDoubleA = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_DoubleSlashA_M2.AM_Boss_DoubleSlashA_M2")))
+	{
+		DoubleSlashMontageA = CustomDoubleA;
+	}
+	if (UAnimMontage* CustomDoubleB = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_DoubleSlashB_M2.AM_Boss_DoubleSlashB_M2")))
+	{
+		DoubleSlashMontageB = CustomDoubleB;
+	}
+	if (UAnimMontage* CustomRed = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_RedThrust_M2.AM_Boss_RedThrust_M2")))
+	{
+		RedThrustMontage = CustomRed;
+	}
+
+	if (PhysicalHitComp && GetMesh())
+	{
+		PhysicalHitComp->InitializeForMesh(GetMesh(), TEXT("spine_01"));
 	}
 
 	if (UActionHD2DSpriteComponent::IsHD2DModeActive() && HD2DSprite && GetMesh())
@@ -180,6 +195,48 @@ void AActionBossCharacter::BeginPlay()
 		AttributeSet->InitPosture(0.f);
 		AttributeSet->InitMaxSoul(0.f);
 		AttributeSet->InitSoul(0.f);
+	}
+
+	if (BossArchetype != EActionBossArchetype::GreatswordKnight)
+	{
+		ConfigureBossArchetype(BossArchetype);
+	}
+}
+
+void AActionBossCharacter::ConfigureBossArchetype(EActionBossArchetype InArchetype)
+{
+	BossArchetype = InArchetype;
+	if (BossArchetype == EActionBossArchetype::AshenLancer)
+	{
+		DisplayName = FText::FromString(TEXT("ASHEN LANCER"));
+		SetActorScale3D(FVector(1.20f, 1.20f, 1.20f));
+		GetCharacterMovement()->MaxWalkSpeed = 385.f;
+		if (HasAuthority() && AttributeSet)
+		{
+			AttributeSet->InitMaxHealth(520.f);
+			AttributeSet->InitHealth(520.f);
+			AttributeSet->InitMaxPosture(90.f);
+			AttributeSet->InitPosture(0.f);
+		}
+	}
+	else if (BossArchetype == EActionBossArchetype::AbyssalHighPriest)
+	{
+		DisplayName = FText::FromString(TEXT("ABYSSAL HIGH PRIEST"));
+		SetActorScale3D(FVector(1.38f, 1.38f, 1.38f));
+		GetCharacterMovement()->MaxWalkSpeed = 320.f;
+		if (HasAuthority() && AttributeSet)
+		{
+			AttributeSet->InitMaxHealth(750.f);
+			AttributeSet->InitHealth(750.f);
+			AttributeSet->InitMaxPosture(110.f);
+			AttributeSet->InitPosture(0.f);
+		}
+	}
+	else
+	{
+		DisplayName = FText::FromString(TEXT("GREATSWORD KNIGHT"));
+		SetActorScale3D(FVector(1.32f, 1.32f, 1.32f));
+		GetCharacterMovement()->MaxWalkSpeed = 300.f;
 	}
 }
 
@@ -462,9 +519,34 @@ void AActionBossCharacter::UpdateBossAI(float DeltaTime)
 		AddMovementInput(ToTarget.GetSafeNormal(), 1.0f);
 	}
 
-	if (Dist <= 340.f && NextAttackCooldown <= 0.f)
+	// Abyssal High Priest Phase 2 (<= 50% HP): fire deflectable Abyssal Bolts + Crimson Hazard Ring!
+	if (BossArchetype == EActionBossArchetype::AbyssalHighPriest && AttributeSet &&
+		(AttributeSet->GetHealth() <= AttributeSet->GetMaxHealth() * 0.50f) && NextAttackCooldown <= 0.f && Dist <= 900.f)
 	{
-		// Cycle cleanly through all 3 spec patterns: Overhead -> Double Slash -> Red Thrust
+		NextAttackCooldown = 2.6f;
+		const FVector Origin = GetActorLocation() + FVector(0.f, 0.f, 40.f);
+		const FVector Dir = ToTarget.GetSafeNormal();
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AActionProjectile* Bolt = GetWorld()->SpawnActor<AActionProjectile>(AActionProjectile::StaticClass(), Origin + Dir * 90.f, Dir.Rotation(), P))
+		{
+			Bolt->InitProjectile(this, Dir, 920.f, 24.f, 22.f, false, FLinearColor(0.68f, 0.16f, 1.f));
+		}
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), Target->GetActorLocation(), FRotator::ZeroRotator, EActionVFXKind::RedTelegraph, FLinearColor(1.f, 0.08f, 0.12f), 0.85f, 1.15f, false);
+		StartPattern(EBossAttackPattern::SlowOverhead);
+		return;
+	}
+
+	// Natural distance-aware AI pattern transitions (M2 Vertical Slice + M4 Boss Archetypes)
+	const float ThrustTriggerRange = (BossArchetype == EActionBossArchetype::AshenLancer) ? 560.f : 470.f;
+	if (Dist > 335.f && Dist <= ThrustTriggerRange && NextAttackCooldown <= 0.f && (PatternCycleIndex % 3 != 2))
+	{
+		// Mid-range gap closer: lunge forward with Unblockable Red Thrust
+		PatternCycleIndex++;
+		StartPattern(EBossAttackPattern::RedThrust);
+	}
+	else if (Dist <= 345.f && NextAttackCooldown <= 0.f)
+	{
 		EBossAttackPattern NextPattern = EBossAttackPattern::SlowOverhead;
 		const int32 Mod = PatternCycleIndex % 3;
 		if (Mod == 1)
@@ -671,6 +753,17 @@ void AActionBossCharacter::Notify_OnAnimPhaseEnd(FGameplayTag PhaseTag, bool bIs
 
 	if (HasAuthority() && CurrentPhase == EBossActionPhase::Active)
 	{
+		// M2 Pattern 2 (FastDoubleSlash) 2-hit rhythmic combo chain driven by AnimNotifyState!
+		if (CurrentPattern == EBossAttackPattern::FastDoubleSlash && !bSecondHitDispatchedThisPattern && ActivePatternData.SecondHitDelay > 0.05f)
+		{
+			bSecondHitDispatchedThisPattern = true;
+			bStrikeFiredByNotify = false;
+			CurrentPhase = EBossActionPhase::WindUp;
+			SyncPhaseGameplayTags();
+			Multicast_PlaySecondSlashMontage();
+			return;
+		}
+
 		CurrentPhase = EBossActionPhase::Recovery;
 		SyncPhaseGameplayTags();
 
@@ -699,6 +792,7 @@ void AActionBossCharacter::StartPattern(EBossAttackPattern Pattern)
 	WindUpElapsed = 0.f;
 	bStrikeFiredByNotify = false;
 	bAnimNotifyStrikeWindowOpen = false;
+	bSecondHitDispatchedThisPattern = false;
 	HitPlayersThisSwing.Empty();
 	SyncPhaseGameplayTags();
 
@@ -846,7 +940,9 @@ void AActionBossCharacter::Server_ApplyCombatHit(AActor* Attacker, float HealthD
 
 	LastHitOrDeflectTime = GetWorld()->GetTimeSeconds();
 
-	const float NewHealth = FMath::Clamp(AttributeSet->GetHealth() - HealthDamage, 0.f, AttributeSet->GetMaxHealth());
+	// Extra +25% damage if marked by Covenant Priest's Debuff.SoulMark
+	const float MarkMult = (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(ActionGameplayTags::Debuff_SoulMark)) ? 1.25f : 1.0f;
+	const float NewHealth = FMath::Clamp(AttributeSet->GetHealth() - HealthDamage * MarkMult, 0.f, AttributeSet->GetMaxHealth());
 	AttributeSet->SetHealth(NewHealth);
 
 	if (CurrentPhase != EBossActionPhase::PostureBroken && CurrentPhase != EBossActionPhase::BeingExecuted)
@@ -860,9 +956,14 @@ void AActionBossCharacter::Server_ApplyCombatHit(AActor* Attacker, float HealthD
 		}
 	}
 
-	// Local Hitstop (never GlobalTimeDilation)
+	// Local Hitstop (never GlobalTimeDilation) + M3 Physical Animation upper-body recoil!
 	const float HitstopDur = bIsDeflectCounter ? 0.06f : 0.03f;
 	Multicast_TriggerLocalHitstop(HitstopDur, 0.05f);
+	if (PhysicalHitComp)
+	{
+		const FVector RecoilDir = Attacker ? (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
+		PhysicalHitComp->TriggerHitRecoil(RecoilDir, bIsDeflectCounter ? 2400.f : 1400.f, bIsDeflectCounter ? 0.52f : 0.34f, bIsDeflectCounter ? 0.30f : 0.20f);
+	}
 
 	if (NewHealth <= 0.f)
 	{
@@ -976,21 +1077,25 @@ void AActionBossCharacter::HandleDeath()
 
 	// Play REAL 3D skeletal collapse death animation (NO more 85-degree sideways roll!)
 	Multicast_PlayDeathState(true);
+	OnBossDefeated.Broadcast(this);
 
-	// Respawn boss after 6 seconds in prototype arena so user can keep testing
-	GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
+	// Respawn boss after 6 seconds ONLY in sandbox/prototype mode (disabled in M4 Stage Campaign)
+	if (bAutoRespawnOnDeath)
 	{
-		if (HasAuthority() && AttributeSet)
+		GetWorldTimerManager().SetTimer(PhaseTimerHandle, [this]()
 		{
-			AttributeSet->SetHealth(AttributeSet->GetMaxHealth());
-			AttributeSet->SetPosture(0.f);
-			CurrentPhase = EBossActionPhase::Idle;
-			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-			Multicast_PlayDeathState(false);
-			NextAttackCooldown = 2.0f;
-		}
-	}, 6.0f, false);
+			if (HasAuthority() && AttributeSet)
+			{
+				AttributeSet->SetHealth(AttributeSet->GetMaxHealth());
+				AttributeSet->SetPosture(0.f);
+				CurrentPhase = EBossActionPhase::Idle;
+				GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+				GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+				Multicast_PlayDeathState(false);
+				NextAttackCooldown = 2.0f;
+			}
+		}, 6.0f, false);
+	}
 }
 
 void AActionBossCharacter::Multicast_PlayDeathState_Implementation(bool bDeadNow)
@@ -1058,6 +1163,17 @@ void AActionBossCharacter::Multicast_PlayTelegraphFX_Implementation(EBossAttackP
 	}
 }
 
+void AActionBossCharacter::Multicast_PlaySecondSlashMontage_Implementation()
+{
+	if (UAnimInstance* AnimInst = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (DoubleSlashMontageB)
+		{
+			AnimInst->Montage_Play(DoubleSlashMontageB, 0.90f);
+		}
+	}
+}
+
 void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPattern Pattern, FVector StrikeOrigin, FVector StrikeDir)
 {
 	// Snap montage play rate fast during Active strike (ANIMATION_GUIDE PlayRate curve)
@@ -1081,11 +1197,15 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 	if (Pattern == EBossAttackPattern::SlowOverhead && GroundSmashVFX)
 	{
 		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), GroundSmashVFX, StrikeOrigin + StrikeDir * 145.f - FVector(0.f, 0.f, 95.f), StrikeDir.Rotation(), FVector(0.85f));
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), StrikeOrigin + StrikeDir * 155.f - FVector(0.f, 0.f, 80.f), StrikeDir.Rotation(), EActionVFXKind::StoneDebris, FLinearColor(1.f, 0.52f, 0.16f), 0.55f, 1.15f, false);
 	}
 	else if (SlashSwipeVFX)
 	{
 		UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), SlashSwipeVFX, StrikeOrigin + StrikeDir * 90.f, StrikeDir.Rotation(), FVector(bIsRed ? 1.25f : 0.95f));
 	}
+	// M3 Anime-style Blade Smear Frame along boss strike arc
+	AActionVFXActor::SpawnCombatVFX(GetWorld(), StrikeOrigin + FVector(0.f, 0.f, 35.f), StrikeDir.Rotation(), EActionVFXKind::BladeSmear,
+		bIsRed ? FLinearColor(1.f, 0.08f, 0.08f) : FLinearColor(1.f, 0.86f, 0.45f), 0.14f, bIsRed ? 1.35f : 1.15f, false);
 
 	if (SwingSound)
 	{

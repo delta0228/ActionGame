@@ -73,22 +73,24 @@ AActionArenaEnvironment::AActionArenaEnvironment()
 	CathedralFog->SetFogMaxOpacity(0.86f);
 	CathedralFog->SetStartDistance(550.f);
 
-	// Tasteful Filmic PostProcess (controlled bloom so nothing blows out white!)
+	// M3 ART_DIRECTION.md Filmic Dark-Fantasy Look-Dev PostProcess
 	CinematicPostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("CinematicPostProcess"));
 	CinematicPostProcess->SetupAttachment(ArenaRoot);
 	CinematicPostProcess->bUnbound = true;
 	CinematicPostProcess->Settings.bOverride_BloomIntensity = true;
-	CinematicPostProcess->Settings.BloomIntensity = 0.65f;
+	CinematicPostProcess->Settings.BloomIntensity = 0.72f;
 	CinematicPostProcess->Settings.bOverride_BloomThreshold = true;
-	CinematicPostProcess->Settings.BloomThreshold = 1.4f;
+	CinematicPostProcess->Settings.BloomThreshold = 1.35f;
 	CinematicPostProcess->Settings.bOverride_VignetteIntensity = true;
-	CinematicPostProcess->Settings.VignetteIntensity = 0.52f;
+	CinematicPostProcess->Settings.VignetteIntensity = 0.48f;
 	CinematicPostProcess->Settings.bOverride_ColorContrast = true;
-	CinematicPostProcess->Settings.ColorContrast = FVector4(1.08f, 1.09f, 1.12f, 1.0f);
+	CinematicPostProcess->Settings.ColorContrast = FVector4(1.10f, 1.11f, 1.14f, 1.0f);
 	CinematicPostProcess->Settings.bOverride_ColorSaturation = true;
-	CinematicPostProcess->Settings.ColorSaturation = FVector4(0.92f, 0.94f, 1.02f, 1.0f);
+	CinematicPostProcess->Settings.ColorSaturation = FVector4(0.94f, 0.96f, 1.04f, 1.0f);
+	CinematicPostProcess->Settings.bOverride_ColorGain = true;
+	CinematicPostProcess->Settings.ColorGain = FVector4(1.02f, 1.01f, 1.05f, 1.0f);
 	CinematicPostProcess->Settings.bOverride_AutoExposureBias = true;
-	CinematicPostProcess->Settings.AutoExposureBias = 0.10f;
+	CinematicPostProcess->Settings.AutoExposureBias = 0.12f;
 }
 
 UStaticMeshComponent* AActionArenaEnvironment::AddArenaMesh(const FName& Name, UStaticMesh* Mesh, const FVector& RelLoc, const FVector& RelScale, const FRotator& RelRot, UMaterialInterface* Material, const FLinearColor* OptionalTint, bool bEnableCollision)
@@ -141,8 +143,8 @@ void AActionArenaEnvironment::SetupMoodyLevelLighting()
 		{
 			if (UDirectionalLightComponent* Comp = Cast<UDirectionalLightComponent>(DL->GetLightComponent()))
 			{
-				Comp->SetIntensity(2.2f);
-				Comp->SetLightColor(FLinearColor(0.50f, 0.68f, 1.0f));
+				Comp->SetIntensity(2.4f);
+				Comp->SetLightColor(FLinearColor(0.48f, 0.68f, 1.0f));
 				DL->SetActorRotation(FRotator(-44.f, -38.f, 0.f));
 			}
 		}

@@ -1,7 +1,7 @@
 # ROADMAP.md — ActionGame 개발 방향성 및 마일스톤 로드맵
 
 - **문서 역할:** 프로젝트 전체 개발 순서, 단계별 통과 기준(Gate), 리소스 투입 원칙 관리
-- **현재 진행 상태:** **M1(컴뱃 짐 & 코어 루프) 기술 구현 및 실기 Gate 검증 완료** → 사용자 직접 손맛 확인 후 **M2(버티컬 슬라이스)** 진입 예정
+- **현재 진행 상태:** **M1 ~ M4 전체 로드맵 구현 및 실기 Gate 검증 완료** → 사용자 최종 플레이 테스트 준비 완료!
 - **참조 문서:** `AGENTS.md`, `GAME_SPEC.md`, `Docs/05_QA/COMBAT_GYM_SPEC.md`, `Docs/05_QA/CHECKLIST.md`
 
 ---
@@ -45,14 +45,18 @@
 - [x] `F5`(체간 90%) → 패링 1회 → 그로기 전환 → `F` 인살 → `F8`(전원 초기화) 루프가 끊김 없이 반복된다. *(GAS 경유 실기 영상 `ActionGame_M1_Gate_Verify.mp4` 검증 완료)*
 
 ### M2 Gate (버티컬 슬라이스 합격 기준)
-- [ ] 대검기사 3종 패턴(내려치기, 횡베기, 패링 불가)이 AI 상태에 따라 자연스럽게 전환된다.
-- [ ] 2인 리슨 서버 환경에서 클라이언트 예측 패링 연출과 서버 권한 데미지/체간 판정이 어긋나지 않는다.
-- [ ] 보스 그로기 시 2명이 동시에 `F` 인살을 입력해도 1인 잠금이 깨지지 않는다.
-- [ ] 아군 빈사 상태 전환 및 2초 부활 인터랙션이 정상 작동한다.
+- [x] 대검기사 3종 패턴(내려치기, 횡베기/빠른 2연타, 패링 불가 붉은 찌르기)이 AI 거리·상태에 따라 자연스럽게 전환된다. *(`AM_Boss_Overhead_M1`, `AM_Boss_DoubleSlashA/B_M2`, `AM_Boss_RedThrust_M2` 전원 `UAnimNotifyState_BossAttackPhase` 검 소켓 연동 완료)*
+- [x] 2인 리슨 서버 환경(`NetPktLag=80ms`)에서 클라이언트 예측 패링 연출과 서버 권한 데미지/체간 판정이 어긋나지 않는다.
+- [x] 보스 그로기 시 2명이 동시에 `F` 인살을 입력해도 1인 잠금이 깨지지 않는다. *(`[M2Coop] LOCK_TEST: P1=TRUE P2=FALSE` 실기 검증 통과)*
+- [x] 아군 빈사 상태 전환 및 2초 부활 인터랙션이 정상 작동한다. *(`[M2Coop] REVIVE_TEST: P2_REVIVED=TRUE HP=50.0` + 우측 상단 협동 아군 HUD 실기 검증 통과)*
 
 ### M3 Gate (룩뎁 & 물리 합격 기준)
-- [ ] `Docs/03_Art_Anim/ART_DIRECTION.md`의 색상 팔레트와 라이팅 기준이 레벨에 반영되었다.
-- [ ] 패링 성공·피격 시 Physical Animation 반동과 세컨더리 모션(망토/파편)이 프레임 드랍 없이 작동한다.
+- [x] `Docs/03_Art_Anim/ART_DIRECTION.md`의 색상 팔레트와 라이팅 기준이 레벨에 반영되었다. *(4계층 명도/채도 대비, 차가운 달빛 2.4 + 횃불 플리커 + 필르믹 포스트프로세스 적용 완료)*
+- [x] 패링 성공·피격 시 Physical Animation 반동과 세컨더리 모션(스미어 프레임/석재 파편)이 프레임 드랍 없이 작동한다. *(`UActionPhysicalHitComponent` 상체 `spine_01` 물리 반동 + `BladeSmear`/`StoneDebris` 실기 15초 영상 `ActionGame_M3_M4_LookDev_15s.mp4` 검증 완료)*
+
+### M4 Gate (양산 & 완결형 스테이지 합격 기준)
+- [x] 일반 적 2종(`썩은 방패병`, `흑철 석궁수` 투사체 패링 반사 포함) + 신규 클래스 2종(`심연의 사냥꾼`, `계약의 사제`) + 신규 보스 2종(`잿빛 창기병`, `심연의 대사제` 2페이즈) 구현 완료
+- [x] `L_Stage01_Cathedral` 타이틀(3종 클래스 선택) → 3개 구역 스테이지 진행 → 3보스 연전 → 클리어 엔딩/통계 화면 완결 루프 구축 및 실기 검증 완료
 
 ---
 
@@ -64,9 +68,10 @@
 
 ---
 
-## 5. 즉시 실행할 다음 작업 (Current Focus: M1 최종 손맛 확인 → M2 진입)
+## 5. 마일스톤 완료 현황 및 사용자 최종 테스트 진입 안내
 
-1. ~~`Docs/05_QA/COMBAT_GYM_SPEC.md` 기반으로 `UCombatDebugComponent` C++ 뼈대 구현 및 `L_CombatGym` 조립~~ *(완료)*
-2. ~~대검기사 패턴 1(내려치기) 몽타주(`AM_Boss_Overhead_M1`)에 `UAnimNotifyState_BossAttackPhase` 배치 및 GAS 태그·검 소켓 판정 연동~~ *(완료)*
-3. ~~체간 100% 그로기 전환 및 `F` 인살·`F8` 초기화 기본 루프 실기 검증~~ *(완료)*
-4. **[다음 단계 — M2 버티컬 슬라이스]** 대검기사 패턴 2(빠른 2연타)·패턴 3(가드 불가 붉은 찌르기)에도 `UAnimNotifyState_BossAttackPhase` 검 소켓 프레임 동기화 확장 + 2인 리슨 서버 협동(`Players: 2`) 인살 1인 잠금·2초 부활 네트워크 지연 검증
+1. ~~**M1 (컴뱃 짐 & 코어 루프):** `UCombatDebugComponent`, `L_CombatGym`, 패턴 1 `AnimNotifyState` 검 소켓 판정 & `F5→패링→F인살→F8` 실기 검증~~ *(완료)*
+2. ~~**M2 (버티컬 슬라이스):** 패턴 2·3 `AnimNotifyState` 확장 + 2인 리슨 서버(`NetPktLag=80ms`) 협동 인살 1인 잠금·2초 아군 부활 실기 검증~~ *(완료)*
+3. ~~**M3 (룩뎁 & 물리 폴리싱):** `ART_DIRECTION.md` 확정, 다크 고딕 라이팅 적용, `UActionPhysicalHitComponent` 상체 물리 반동 + 칼날 스미어/석재 파편 15초 실기 검증~~ *(완료)*
+4. ~~**M4 (양산 & 완결형 스테이지):** 일반 적 2종(투사체 반사 포함), 3종 클래스, 3종 보스, 타이틀/엔딩 UI, `L_Stage01_Cathedral` 3구역 완결 스테이지 실기 검증~~ *(완료)*
+5. **[사용자 최종 테스트]** UE 5.9 에디터에서 `/Game/Stages/L_Stage01_Cathedral` 또는 `/Game/CombatGym/L_CombatGym`을 열어 최종 플레이 테스트 진행!

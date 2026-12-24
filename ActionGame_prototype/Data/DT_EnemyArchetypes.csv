@@ -1,0 +1,6 @@
+---,DisplayName,Category,MaxHealth,MaxPosture,MoveSpeed,PreferredRange,Damage,DeflectPostureDamage,Notes
+RottenShieldbearer,ROTTEN SHIELDBEARER,RegularEnemy,180,60,295,225,18,32,Slow telegraphed 1-hit melee parry trainer (2 parries -> Groggy)
+BlackironCrossbowman,BLACKIRON CROSSBOWMAN,RegularEnemy,130,50,330,760,16,65,Fires deflectable bolts (Perfect Deflect reflects bolt back for instant posture break)
+GreatswordKnight,GREATSWORD KNIGHT,Boss,600,100,300,340,28,25,Stage 1 Main Boss: SlowOverhead / FastDoubleSlash / RedThrust
+AshenLancer,ASHEN LANCER,Boss,520,90,385,560,26,25,Stage 1 Mid-Boss: High-mobility long-reach thrusts and rapid sweeps
+AbyssalHighPriest,ABYSSAL HIGH PRIEST,Boss,750,110,320,900,30,25,Stage 1 Final Boss: Phase 1 melee parry -> Phase 2 deflectable Abyssal Bolts & Crimson Hazard
