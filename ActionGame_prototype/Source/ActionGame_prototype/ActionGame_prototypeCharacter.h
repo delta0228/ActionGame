@@ -144,6 +144,9 @@ public:
 	TObjectPtr<UPointLightComponent> CombatFlashLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
+	TObjectPtr<UPointLightComponent> CharacterRimLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Visuals")
 	TObjectPtr<UActionHD2DSpriteComponent> HD2DSprite;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Physics")
@@ -182,6 +185,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
 	TObjectPtr<UAnimMontage> QuickStepMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> ExecuteMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> HitReactMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Audio")
 	TObjectPtr<USoundBase> DeflectMetalHighSound;

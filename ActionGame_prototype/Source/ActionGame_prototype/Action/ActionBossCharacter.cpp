@@ -3,6 +3,8 @@
 #include "Action/ActionAttributeSet.h"
 #include "Action/ActionGameplayTags.h"
 #include "Action/ActionVFXActor.h"
+#include "Action/ActionTelegraphDecal.h"
+#include "Action/ActionCombatWidget.h"
 #include "Action/ActionProjectile.h"
 #include "Action/ActionHD2DSpriteComponent.h"
 #include "Action/ActionPhysicalHitComponent.h"
@@ -152,6 +154,10 @@ void AActionBossCharacter::BeginPlay()
 	if (UAnimMontage* CustomRed = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/CombatGym/Animations/AM_Boss_RedThrust_M2.AM_Boss_RedThrust_M2")))
 	{
 		RedThrustMontage = CustomRed;
+	}
+	if (!ParriedMontage)
+	{
+		ParriedMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/NetherworldPolish/Animations/AM_Boss_Parried.AM_Boss_Parried"));
 	}
 
 	if (PhysicalHitComp && GetMesh())
@@ -956,9 +962,10 @@ void AActionBossCharacter::Server_ApplyCombatHit(AActor* Attacker, float HealthD
 		}
 	}
 
-	// Local Hitstop (never GlobalTimeDilation) + M3 Physical Animation upper-body recoil!
+	// Local Hitstop (never GlobalTimeDilation) + M3 Physical Animation upper-body recoil + Floating Combat Numbers & Parried Recoil!
 	const float HitstopDur = bIsDeflectCounter ? 0.06f : 0.03f;
 	Multicast_TriggerLocalHitstop(HitstopDur, 0.05f);
+	Multicast_PlayParriedRecoil(HealthDamage * MarkMult, PostureDamage, bIsDeflectCounter);
 	if (PhysicalHitComp)
 	{
 		const FVector RecoilDir = Attacker ? (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
@@ -1153,13 +1160,29 @@ void AActionBossCharacter::Multicast_PlayTelegraphFX_Implementation(EBossAttackP
 
 	const FVector Loc = GetActorLocation() + FVector(0.f, 0.f, 25.f);
 	const FRotator AimRot = TargetDir.Rotation();
+
+	// Netherworld Covenant / Hades style Filling Ground Telegraph Decals (0% -> 100% synced to WindUpTime!)
 	if (Pattern == EBossAttackPattern::RedThrust)
 	{
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Loc, AimRot, EActionVFXKind::RedTelegraph, FLinearColor(1.f, 0.06f, 0.06f), 0.78f, 1.0f, false);
+		const FVector CorridorCenter = FVector(GetActorLocation().X, GetActorLocation().Y, 4.f) + TargetDir.GetSafeNormal2D() * 235.f;
+		AActionTelegraphDecal::SpawnTelegraph(GetWorld(), CorridorCenter, AimRot, EActionTelegraphShape::LinearCorridor,
+			FVector(470.f, 175.f, 0.f), FLinearColor(1.f, 0.06f, 0.08f), ActivePatternData.WindUpTime, this);
 		if (RedWarningSound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, RedWarningSound, Loc, 1.0f, FMath::FRandRange(0.95f, 1.05f));
 		}
+	}
+	else if (Pattern == EBossAttackPattern::SlowOverhead)
+	{
+		const FVector CircleCenter(GetActorLocation().X, GetActorLocation().Y, 4.f);
+		AActionTelegraphDecal::SpawnTelegraph(GetWorld(), CircleCenter, AimRot, EActionTelegraphShape::RadialCircle,
+			FVector(ActivePatternData.StrikeRange, 0.f, 0.f), FLinearColor(1.f, 0.62f, 0.12f), ActivePatternData.WindUpTime, this);
+	}
+	else if (Pattern == EBossAttackPattern::FastDoubleSlash)
+	{
+		const FVector CircleCenter(GetActorLocation().X, GetActorLocation().Y, 4.f);
+		AActionTelegraphDecal::SpawnTelegraph(GetWorld(), CircleCenter, AimRot, EActionTelegraphShape::RadialCircle,
+			FVector(ActivePatternData.StrikeRange, 0.f, 0.f), FLinearColor(0.88f, 0.78f, 0.42f), ActivePatternData.WindUpTime, this);
 	}
 }
 
@@ -1213,8 +1236,36 @@ void AActionBossCharacter::Multicast_PlayStrikeFX_Implementation(EBossAttackPatt
 	}
 }
 
+void AActionBossCharacter::Multicast_PlayParriedRecoil_Implementation(float DamageShown, float PostureShown, bool bWasDeflect)
+{
+	const FVector PopupLoc = GetActorLocation() + FVector(0.f, 0.f, 95.f);
+	if (bWasDeflect)
+	{
+		// Play real Greystone Deflect_InPlace recoil animation when parried!
+		if (ParriedMontage && GetMesh() && GetMesh()->GetAnimInstance() && CurrentPhase != EBossActionPhase::PostureBroken)
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(ParriedMontage, 1.35f);
+		}
+		if (PostureShown > 0.5f)
+		{
+			UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), PopupLoc,
+				FString::Printf(TEXT("+%.0f POSTURE"), PostureShown), FLinearColor(1.f, 0.84f, 0.18f), 1.20f);
+		}
+	}
+	else if (DamageShown > 0.5f)
+	{
+		const bool bCrit = (DamageShown >= 34.f);
+		UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), PopupLoc,
+			FString::Printf(TEXT("-%.0f%s"), DamageShown, bCrit ? TEXT("!") : TEXT("")),
+			bCrit ? FLinearColor(1.f, 0.88f, 0.25f) : FLinearColor(0.96f, 0.96f, 0.98f),
+			bCrit ? 1.25f : 1.0f);
+	}
+}
+
 void AActionBossCharacter::Multicast_PlayPostureBrokenFX_Implementation()
 {
+	UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 120.f),
+		TEXT("POSTURE BROKEN!"), FLinearColor(1.f, 0.65f, 0.06f), 1.45f);
 	if (HD2DSprite && UActionHD2DSpriteComponent::IsHD2DModeActive())
 	{
 		HD2DSprite->TriggerJuicePunch(FLinearColor(0.85f, 0.62f, 0.14f), 1.14f, 0.88f);

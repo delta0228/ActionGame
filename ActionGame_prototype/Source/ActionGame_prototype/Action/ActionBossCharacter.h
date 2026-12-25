@@ -133,6 +133,9 @@ public:
 	TObjectPtr<UAnimMontage> RedThrustMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
+	TObjectPtr<UAnimMontage> ParriedMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
 	TObjectPtr<UAnimSequence> StaggerAnimSequence;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Animation")
@@ -252,6 +255,9 @@ public:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayPostureBrokenFX();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayParriedRecoil(float DamageShown, float PostureShown, bool bWasDeflect);
 
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_PlayDeathState(bool bDeadNow);

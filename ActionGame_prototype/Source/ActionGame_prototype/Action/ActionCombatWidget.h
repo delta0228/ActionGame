@@ -111,7 +111,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat|UI")
 	void SetStageObjectiveText(const FString& InObjectiveText);
 
+	/** Netherworld Covenant style World-to-Screen Floating Combat Popup (Damage, DEFLECT!, POSTURE BREAK!, DODGE!). */
+	static void SpawnFloatingCombatText(UWorld* World, const FVector& WorldLocation, const FString& Text, const FLinearColor& Color, float FontScale = 1.0f);
+
+	void AddFloatingTextInternal(const FVector& WorldLocation, const FString& Text, const FLinearColor& Color, float FontScale);
+
 protected:
+	struct FFloatingCombatPopup
+	{
+		TWeakObjectPtr<UTextBlock> Label;
+		FVector WorldOrigin = FVector::ZeroVector;
+		FLinearColor BaseColor = FLinearColor::White;
+		float Elapsed = 0.f;
+		float Duration = 0.85f;
+		float HorizontalJitter = 0.f;
+		float PeakScale = 1.25f;
+	};
+
+	UPROPERTY()
+	TObjectPtr<UCanvasPanel> FloatingTextLayer;
+
+	TArray<FFloatingCombatPopup> ActivePopups;
 
 	// Smooth trailing animation state
 	float DisplayedBossHPRatio = 1.f;

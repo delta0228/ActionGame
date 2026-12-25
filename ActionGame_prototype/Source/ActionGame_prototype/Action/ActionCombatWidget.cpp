@@ -2,6 +2,8 @@
 #include "Action/ActionBossCharacter.h"
 #include "ActionGame_prototypeCharacter.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Border.h"
@@ -196,9 +198,62 @@ TSharedRef<SWidget> UActionCombatWidget::RebuildWidget()
 		// ====================================================================
 		StageObjectiveText = CreateStyledText(Root, FVector2D(24.f, 146.f), FVector2D(460.f, 44.f), 12, FLinearColor(0.98f, 0.88f, 0.54f), ETextJustify::Left);
 		StageObjectiveText->SetText(FText::GetEmpty());
+
+		// ====================================================================
+		// 6. WORLD-TO-SCREEN FLOATING COMBAT POPUP LAYER (Damage / DEFLECT! / DODGE!)
+		// ====================================================================
+		FloatingTextLayer = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass());
+		if (UCanvasPanelSlot* FloatSlot = Root->AddChildToCanvas(FloatingTextLayer))
+		{
+			FloatSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+			FloatSlot->SetOffsets(FMargin(0.f));
+		}
 	}
 
 	return Super::RebuildWidget();
+}
+
+void UActionCombatWidget::SpawnFloatingCombatText(UWorld* World, const FVector& WorldLocation, const FString& Text, const FLinearColor& Color, float FontScale)
+{
+	if (!World) return;
+	TArray<UUserWidget*> Widgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UActionCombatWidget::StaticClass(), false);
+	for (UUserWidget* W : Widgets)
+	{
+		if (UActionCombatWidget* HUD = Cast<UActionCombatWidget>(W))
+		{
+			HUD->AddFloatingTextInternal(WorldLocation, Text, Color, FontScale);
+		}
+	}
+}
+
+void UActionCombatWidget::AddFloatingTextInternal(const FVector& WorldLocation, const FString& Text, const FLinearColor& Color, float FontScale)
+{
+	if (!FloatingTextLayer || !WidgetTree) return;
+
+	UTextBlock* Popup = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	Popup->SetText(FText::FromString(Text));
+	Popup->SetJustification(ETextJustify::Center);
+	Popup->SetColorAndOpacity(FSlateColor(Color));
+	Popup->SetShadowOffset(FVector2D(2.f, 2.f));
+	Popup->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.95f));
+	Popup->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", FMath::RoundToInt(15.f * FMath::Clamp(FontScale, 0.8f, 1.8f))));
+
+	if (UCanvasPanelSlot* S = FloatingTextLayer->AddChildToCanvas(Popup))
+	{
+		S->SetAutoSize(true);
+		S->SetAlignment(FVector2D(0.5f, 0.5f));
+	}
+
+	FFloatingCombatPopup Entry;
+	Entry.Label = Popup;
+	Entry.WorldOrigin = WorldLocation + FVector(0.f, 0.f, 75.f);
+	Entry.BaseColor = Color;
+	Entry.Elapsed = 0.f;
+	Entry.Duration = 0.90f;
+	Entry.HorizontalJitter = FMath::FRandRange(-28.f, 28.f);
+	Entry.PeakScale = FMath::Clamp(1.18f * FontScale, 1.0f, 1.65f);
+	ActivePopups.Add(Entry);
 }
 
 void UActionCombatWidget::SetStageObjectiveText(const FString& InObjectiveText)
@@ -426,6 +481,42 @@ void UActionCombatWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 				SkillSlotBorders[i]->SetBrushColor(Highlights[i] ? Accents[i] : GoldTrim);
 				SkillSlotLabels[i]->SetText(FText::FromString(ReadyLabels[i]));
 				SkillSlotLabels[i]->SetColorAndOpacity(FSlateColor(Highlights[i] ? Accents[i] : FLinearColor(0.92f, 0.93f, 0.96f)));
+			}
+		}
+
+		// Update Floating World-to-Screen Combat Popups (scale bounce + upward drift + smooth fade)
+		if (ActivePopups.Num() > 0)
+		{
+			APlayerController* PC = GetOwningPlayer();
+			for (int32 i = ActivePopups.Num() - 1; i >= 0; --i)
+			{
+				FFloatingCombatPopup& P = ActivePopups[i];
+				P.Elapsed += InDeltaTime;
+				UTextBlock* Lbl = P.Label.Get();
+				if (!Lbl || P.Elapsed >= P.Duration)
+				{
+					if (Lbl) Lbl->RemoveFromParent();
+					ActivePopups.RemoveAt(i);
+					continue;
+				}
+
+				const float Alpha = P.Elapsed / P.Duration;
+				const float Inv = 1.f - Alpha;
+				const float PopScale = (Alpha < 0.16f) ? FMath::Lerp(0.65f, P.PeakScale, Alpha / 0.16f) : FMath::Lerp(P.PeakScale, 0.92f, (Alpha - 0.16f) / 0.84f);
+				Lbl->SetRenderScale(FVector2D(PopScale, PopScale));
+				Lbl->SetColorAndOpacity(FSlateColor(FLinearColor(P.BaseColor.R, P.BaseColor.G, P.BaseColor.B, FMath::Clamp(Inv * 1.4f, 0.f, 1.f))));
+
+				if (PC)
+				{
+					FVector2D ScreenPos;
+					if (UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, P.WorldOrigin, ScreenPos, false))
+					{
+						if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Lbl->Slot))
+						{
+							S->SetPosition(ScreenPos + FVector2D(P.HorizontalJitter, -Alpha * 68.f));
+						}
+					}
+				}
 			}
 		}
 

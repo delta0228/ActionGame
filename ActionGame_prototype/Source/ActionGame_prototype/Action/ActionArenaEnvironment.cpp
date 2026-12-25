@@ -34,9 +34,11 @@ AActionArenaEnvironment::AActionArenaEnvironment()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (SphereFinder.Succeeded()) SphereMesh = SphereFinder.Object;
 
-	// 4K Cool Dark Slate Cobblestone Floor (6x6 large blocks, zero yellow gravel!)
+	// Clean Stylized Dark Obsidian Flagstone Floor (replaces busy gravel noise so character silhouettes pop like Netherworld Covenant!)
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StylizedFloor(TEXT("/Game/NetherworldPolish/Materials/M_StylizedSanctumFloor.M_StylizedSanctumFloor"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FloorMat(TEXT("/Game/HighResArt/Materials/M_GothicFloor_4K.M_GothicFloor_4K"));
-	if (FloorMat.Succeeded()) MatGothicFloor4K = FloorMat.Object;
+	if (StylizedFloor.Succeeded()) MatGothicFloor4K = StylizedFloor.Object;
+	else if (FloorMat.Succeeded()) MatGothicFloor4K = FloorMat.Object;
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PillarMat(TEXT("/Game/HighResArt/Materials/M_GothicPillar_4K.M_GothicPillar_4K"));
 	if (PillarMat.Succeeded()) MatGothicPillar4K = PillarMat.Object;
@@ -187,7 +189,11 @@ void AActionArenaEnvironment::BeginPlay()
 
 	SetupMoodyLevelLighting();
 
-	// 1. 4K Dark Wet Gothic Cobblestone Floor (NO red rectangle carpet!)
+	// 1. Clean Stylized Dark Obsidian Flagstone Floor (accepts Filling Telegraph Decals cleanly!)
+	if (UMaterialInterface* RuntimeStylized = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/NetherworldPolish/Materials/M_StylizedSanctumFloor.M_StylizedSanctumFloor")))
+	{
+		MatGothicFloor4K = RuntimeStylized;
+	}
 	AddArenaMesh(TEXT("CathedralMainFloor"), CubeMesh, FVector(0.f, 0.f, -26.f), FVector(38.f, 38.f, 0.5f), FRotator::ZeroRotator, MatGothicFloor4K, nullptr, true);
 
 	UStaticMesh* ArchwayMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HighResArt/CC0/Arena_StoneArchway/Arena_StoneArchway/StaticMeshes/Arena_StoneArchway.Arena_StoneArchway"));

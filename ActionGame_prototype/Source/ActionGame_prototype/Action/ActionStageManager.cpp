@@ -50,6 +50,29 @@ void AActionStageManager::Tick(float DeltaTime)
 	}
 
 	UpdateObjectiveHUD();
+
+	// Wire Party Wipe / Defeat Screen cleanly when all players are downed
+	TArray<AActor*> Players;
+	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AActionGame_prototypeCharacter::StaticClass(), Players);
+	if (Players.Num() > 0)
+	{
+		bool bAnyAlive = false;
+		for (AActor* A : Players)
+		{
+			if (AActionGame_prototypeCharacter* P = Cast<AActionGame_prototypeCharacter>(A))
+			{
+				if (!P->IsDowned()) { bAnyAlive = true; break; }
+			}
+		}
+		if (!bAnyAlive)
+		{
+			CurrentStagePhase = EActionStagePhase::Defeat;
+			if (MenuWidget)
+			{
+				MenuWidget->ShowDefeatScreen(this);
+			}
+		}
+	}
 }
 
 void AActionStageManager::ShowTitle()

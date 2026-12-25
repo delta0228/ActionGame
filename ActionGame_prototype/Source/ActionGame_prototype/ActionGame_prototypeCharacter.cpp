@@ -8,6 +8,7 @@
 #include "Action/ActionBossCharacter.h"
 #include "Action/ActionEnemyCharacter.h"
 #include "Action/ActionVFXActor.h"
+#include "Action/ActionCombatWidget.h"
 #include "Action/ActionHD2DSpriteComponent.h"
 #include "Action/ActionPhysicalHitComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -134,6 +135,15 @@ AActionGame_prototypeCharacter::AActionGame_prototypeCharacter()
 	CombatFlashLight->SetIntensity(0.f);
 	CombatFlashLight->SetAttenuationRadius(380.f);
 
+	// Subtle cool silver rim light for crisp Netherworld Covenant character silhouette separation on dark floors
+	CharacterRimLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CharacterRimLight"));
+	CharacterRimLight->SetupAttachment(RootComponent);
+	CharacterRimLight->SetRelativeLocation(FVector(-65.f, -55.f, 130.f));
+	CharacterRimLight->SetLightColor(FLinearColor(0.55f, 0.78f, 1.0f));
+	CharacterRimLight->SetIntensity(3800.f);
+	CharacterRimLight->SetAttenuationRadius(260.f);
+	CharacterRimLight->SetCastShadows(false);
+
 	// Optional HD-2D Pixel Sprite Billboard (activated only when launched with -HD2DMode)
 	HD2DSprite = CreateDefaultSubobject<UActionHD2DSpriteComponent>(TEXT("HD2DSprite"));
 	HD2DSprite->SetupAttachment(RootComponent);
@@ -238,15 +248,32 @@ void AActionGame_prototypeCharacter::BeginPlay()
 	if (CameraBoom)
 	{
 		CameraBoom->SetUsingAbsoluteRotation(true);
-		CameraBoom->TargetArmLength = bHD2D ? 1560.0f : 840.0f;
-		CameraBoom->SetWorldRotation(bHD2D ? FRotator(-28.0f, -45.0f, 0.0f) : FRotator(-42.0f, -45.0f, 0.0f));
+		CameraBoom->TargetArmLength = bHD2D ? 1560.0f : 940.0f;
+		CameraBoom->SetWorldRotation(bHD2D ? FRotator(-28.0f, -45.0f, 0.0f) : FRotator(-46.0f, -45.0f, 0.0f));
 		CameraBoom->bUsePawnControlRotation = false;
 		CameraBoom->bDoCollisionTest = false;
 	}
-	if (FollowCamera && bHD2D)
+	if (FollowCamera)
 	{
-		// Classic Octopath-style telephoto diorama lens framing both fighters & dark gothic cathedral arches
-		FollowCamera->SetFieldOfView(38.0f);
+		FollowCamera->SetFieldOfView(bHD2D ? 38.0f : 50.0f);
+	}
+
+	// Load dedicated Netherworld Polish player montages (Deflect, QuickStep, Execute, HitReact)
+	if (!DeflectMontage)
+	{
+		DeflectMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/NetherworldPolish/Animations/AM_Player_Deflect.AM_Player_Deflect"));
+	}
+	if (!QuickStepMontage)
+	{
+		QuickStepMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/NetherworldPolish/Animations/AM_Player_QuickStep.AM_Player_QuickStep"));
+	}
+	if (!ExecuteMontage)
+	{
+		ExecuteMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/NetherworldPolish/Animations/AM_Player_Execute.AM_Player_Execute"));
+	}
+	if (!HitReactMontage)
+	{
+		HitReactMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/NetherworldPolish/Animations/AM_Player_HitReact.AM_Player_HitReact"));
 	}
 
 	// Override BP_ThirdPersonCharacter's Manny mesh with AAA Paragon Kwang Rosewood + Kwang AnimBP!
@@ -862,6 +889,12 @@ void AActionGame_prototypeCharacter::PerformDeflectStart()
 
 	bIsGuarding = true;
 	bIsDeflecting = true;
+
+	// Play real dedicated sword-raise Deflect stance montage immediately (Local Predicted, 0.03s BlendIn!)
+	if (DeflectMontage && GetMesh() && GetMesh()->GetAnimInstance())
+	{
+		GetMesh()->GetAnimInstance()->Montage_Play(DeflectMontage, 1.55f);
+	}
 
 	const FActionSkillDataRow* Row = GetSkillData(TEXT("Deflect"));
 	const float BaseWin = Row ? Row->SpecialDuration : 0.22f;
@@ -1655,13 +1688,13 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		}
 		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location + FVector(0.f, 0.f, 24.f), DirRot, EActionVFXKind::BladeSmear, FLinearColor(0.84f, 0.92f, 1.f), 0.13f, 0.95f, false);
 		break;
-	case 1: // Perfect Deflect (AAA Golden-Orange Metallic Sparks + M3 Debris + Physical Recoil + Layered SFX)
+	case 1: // Perfect Deflect (AAA Golden-Orange Metallic Sparks + Real Deflect Popup + Physical Recoil + Layered SFX)
 		if (DeflectSparksVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location, DirRot, FVector(2.2f));
 		}
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.72f, 0.10f), 0.22f, 1.15f, false);
-		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::StoneDebris, FLinearColor(1.f, 0.80f, 0.18f), 0.42f, 0.80f, false);
+		AActionVFXActor::SpawnCombatVFX(GetWorld(), Location, DirRot, EActionVFXKind::DeflectClash, FLinearColor(1.f, 0.72f, 0.10f), 0.22f, 1.15f, true);
+		UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), Location, TEXT("DEFLECT!"), FLinearColor(1.f, 0.85f, 0.16f), 1.35f);
 		if (PhysicalHitComp)
 		{
 			PhysicalHitComp->TriggerHitRecoil(-Direction, 1200.f, 0.34f, 0.22f);
@@ -1675,9 +1708,14 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location, DirRot, FVector(1.1f));
 		}
+		UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), Location, TEXT("GUARD"), FLinearColor(0.82f, 0.86f, 0.94f), 0.95f);
 		TriggerDirectionalCameraShake(Direction, 10.f);
 		break;
-	case 3: // QuickStep AAA Kwang Afterimage ghost!
+	case 3: // QuickStep Dedicated Dash Montage + Kwang Afterimage ghost!
+		if (QuickStepMontage && GetMesh() && GetMesh()->GetAnimInstance())
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(QuickStepMontage, 1.75f);
+		}
 		if (QuickStepAfterimageVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), QuickStepAfterimageVFX, Location, GetActorRotation(), FVector(1.1f));
@@ -1710,10 +1748,11 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		}
 		FlashCombatLight(FLinearColor(1.f, 0.86f, 0.22f), 55000.f);
 		break;
-	case 7: // Execute Deathblow AAA Ground Smash + Lightning Burst!
-		if (ShadowRushMontage && GetMesh() && GetMesh()->GetAnimInstance())
+	case 7: // Execute Deathblow Dedicated Execute Montage + Ground Smash + Floating -250!
+		if (UAnimInstance* ExecAI = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
 		{
-			GetMesh()->GetAnimInstance()->Montage_Play(ShadowRushMontage, 1.2f);
+			UAnimMontage* ExecM = ExecuteMontage ? ExecuteMontage.Get() : ShadowRushMontage.Get();
+			if (ExecM) ExecAI->Montage_Play(ExecM, 1.25f);
 		}
 		if (ExecuteSmashVFX)
 		{
@@ -1723,11 +1762,16 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), DeflectSparksVFX, Location + FVector(0.f, 0.f, 35.f), DirRot, FVector(2.8f));
 		}
+		UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), Location, TEXT("EXECUTE -250!"), FLinearColor(1.f, 0.72f, 0.08f), 1.50f);
 		FlashCombatLight(FLinearColor(1.f, 0.72f, 0.06f), 68000.f);
 		PlayLayeredDeflectSound(Location);
 		TriggerDirectionalCameraShake(Direction, 32.f);
 		break;
-	case 8: // Player hit impact (M3 Physical Animation recoil)
+	case 8: // Player hit impact (Dedicated HitReact Montage + Physical Animation recoil)
+		if (HitReactMontage && GetMesh() && GetMesh()->GetAnimInstance())
+		{
+			GetMesh()->GetAnimInstance()->Montage_Play(HitReactMontage, 1.35f);
+		}
 		if (PrimaryImpactVFX)
 		{
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), PrimaryImpactVFX, Location, DirRot, FVector(1.3f));
@@ -1736,6 +1780,7 @@ void AActionGame_prototypeCharacter::Multicast_PlayCombatFX_Implementation(FVect
 		{
 			PhysicalHitComp->TriggerHitRecoil(Direction, 1750.f, 0.44f, 0.26f);
 		}
+		UActionCombatWidget::SpawnFloatingCombatText(GetWorld(), Location, TEXT("HIT!"), FLinearColor(1.f, 0.20f, 0.20f), 1.10f);
 		FlashCombatLight(FLinearColor(1.f, 0.1f, 0.1f), 28000.f);
 		TriggerDirectionalCameraShake(Direction, 24.f);
 		break;

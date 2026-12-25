@@ -73,95 +73,35 @@ void AActionVFXActor::InitVFX(EActionVFXKind InKind, const FLinearColor& Color, 
 		}
 	}
 
-	// Razor-thin refined VFX + Niagara sparks (ZERO big glowing white boxes or giant opaque discs!)
+	// Zero primitive cube sticks! Use clean dynamic FlashLight + real Niagara sparks only.
+	PrimaryMesh->SetVisibility(false);
+	SecondaryMesh->SetVisibility(false);
 	if (InKind == EActionVFXKind::DeflectClash)
 	{
-		PrimaryMesh->SetStaticMesh(CubeMesh);
-		PrimaryMesh->SetRelativeScale3D(FVector(0.04f, 1.4f, 0.04f));
-		SecondaryMesh->SetStaticMesh(CubeMesh);
-		SecondaryMesh->SetRelativeRotation(FRotator(0.f, 90.f, 45.f));
-		SecondaryMesh->SetRelativeScale3D(FVector(0.04f, 1.1f, 0.04f));
-		InitialLightIntensity = 42000.f;
+		InitialLightIntensity = 48000.f;
+		bSpawnNiagaraSparks = true;
 	}
-	else if (InKind == EActionVFXKind::SlashArc)
+	else if (InKind == EActionVFXKind::SlashArc || InKind == EActionVFXKind::BladeSmear)
 	{
-		PrimaryMesh->SetStaticMesh(CubeMesh);
-		PrimaryMesh->SetRelativeLocation(FVector(95.f, 0.f, 0.f));
-		PrimaryMesh->SetRelativeScale3D(FVector(0.05f, 1.8f, 0.02f));
-		SecondaryMesh->SetVisibility(false);
-		InitialLightIntensity = 14000.f;
+		InitialLightIntensity = 18000.f;
 	}
 	else if (InKind == EActionVFXKind::RedTelegraph)
 	{
-		// Sleek razor-thin crimson danger cross + narrow ground laser line (never a big white box!)
-		PrimaryMesh->SetStaticMesh(CubeMesh);
-		PrimaryMesh->SetRelativeLocation(FVector(190.f, 0.f, -18.f));
-		PrimaryMesh->SetRelativeScale3D(FVector(3.8f, 0.14f, 0.015f));
-		if (PrimaryMID)
-		{
-			PrimaryMID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(2.2f, 0.04f, 0.04f));
-			PrimaryMID->SetScalarParameterValue(TEXT("Opacity"), 0.45f);
-		}
-		SecondaryMesh->SetStaticMesh(CubeMesh);
-		SecondaryMesh->SetRelativeLocation(FVector(0.f, 0.f, 95.f));
-		SecondaryMesh->SetRelativeRotation(FRotator(0.f, 0.f, 45.f));
-		SecondaryMesh->SetRelativeScale3D(FVector(0.04f, 0.85f, 0.04f));
-		if (SecondaryMID)
-		{
-			SecondaryMID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(3.5f, 0.05f, 0.05f));
-			SecondaryMID->SetScalarParameterValue(TEXT("Opacity"), 0.7f);
-		}
-		InitialLightIntensity = 24000.f;
+		InitialLightIntensity = 26000.f;
 	}
-	else if (InKind == EActionVFXKind::GroundRing)
+	else if (InKind == EActionVFXKind::GroundRing || InKind == EActionVFXKind::StoneDebris)
 	{
-		// Pure PointLight + Niagara burst (no giant flat cylinder disc covering the floor!)
-		PrimaryMesh->SetVisibility(false);
-		SecondaryMesh->SetVisibility(false);
 		InitialLightIntensity = 34000.f;
+		bSpawnNiagaraSparks = true;
 	}
 	else if (InKind == EActionVFXKind::HookBeam)
 	{
+		// Keep ultra-thin dark-violet chain tether only for Abyssal Hook
+		PrimaryMesh->SetVisibility(true);
 		PrimaryMesh->SetStaticMesh(CubeMesh);
 		PrimaryMesh->SetRelativeLocation(FVector(TargetScale * 50.f, 0.f, 0.f));
-		PrimaryMesh->SetRelativeScale3D(FVector(TargetScale, 0.04f, 0.04f));
-		SecondaryMesh->SetVisibility(false);
+		PrimaryMesh->SetRelativeScale3D(FVector(TargetScale, 0.025f, 0.025f));
 		InitialLightIntensity = 22000.f;
-	}
-	else if (InKind == EActionVFXKind::BladeSmear)
-	{
-		// M3 Anime-style sweeping blade smear frame (curved dual-streak high-speed crescent)
-		PrimaryMesh->SetStaticMesh(CubeMesh);
-		PrimaryMesh->SetRelativeLocation(FVector(105.f * TargetScale, 0.f, 0.f));
-		PrimaryMesh->SetRelativeScale3D(FVector(0.18f * TargetScale, 2.5f * TargetScale, 0.025f));
-		SecondaryMesh->SetStaticMesh(CubeMesh);
-		SecondaryMesh->SetRelativeLocation(FVector(85.f * TargetScale, 0.f, 8.f));
-		SecondaryMesh->SetRelativeRotation(FRotator(0.f, -18.f, 12.f));
-		SecondaryMesh->SetRelativeScale3D(FVector(0.10f * TargetScale, 2.0f * TargetScale, 0.02f));
-		InitialLightIntensity = 20000.f;
-	}
-	else if (InKind == EActionVFXKind::StoneDebris)
-	{
-		// M3 Secondary Motion: 6 radial ballistic stone/ember debris shards bursting from heavy impact
-		PrimaryMesh->SetVisibility(false);
-		SecondaryMesh->SetVisibility(false);
-		InitialLightIntensity = 28000.f;
-		for (int32 i = 0; i < 6; ++i)
-		{
-			UStaticMeshComponent* Shard = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("Debris_%d"), i));
-			Shard->SetupAttachment(RootScene);
-			Shard->SetStaticMesh(CubeMesh);
-			Shard->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Shard->SetCastShadow(false);
-			Shard->SetRelativeScale3D(FVector(FMath::FRandRange(0.08f, 0.16f), FMath::FRandRange(0.06f, 0.14f), FMath::FRandRange(0.05f, 0.12f)) * TargetScale);
-			if (PrimaryMID) Shard->SetMaterial(0, PrimaryMID);
-			Shard->RegisterComponent();
-			DebrisMeshes.Add(Shard);
-
-			const float Ang = FMath::DegreesToRadians(60.f * i + FMath::FRandRange(-20.f, 20.f));
-			const float Speed = FMath::FRandRange(220.f, 440.f) * TargetScale;
-			DebrisVelocities.Add(FVector(FMath::Cos(Ang) * Speed, FMath::Sin(Ang) * Speed, FMath::FRandRange(240.f, 460.f)));
-		}
 	}
 
 	if (PrimaryMID) PrimaryMesh->SetMaterial(0, PrimaryMID);
